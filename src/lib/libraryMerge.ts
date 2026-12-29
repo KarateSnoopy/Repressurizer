@@ -68,3 +68,67 @@ export function mergeCollectionOnlyGames(
 
   return [...byId.values()];
 }
+
+export interface LocalPlaytimeLike {
+  appid: number;
+  playtimeForever: number;
+  rtimeLastPlayed: number;
+}
+
+export function applyLocalPlaytime(
+  games: OwnedGame[],
+  localPlaytime: readonly LocalPlaytimeLike[],
+): OwnedGame[] {
+  if (localPlaytime.length === 0) return games;
+  const byAppId = new Map<number, LocalPlaytimeLike>();
+  for (const entry of localPlaytime) {
+    byAppId.set(entry.appid, entry);
+  }
+  return games.map((game) => {
+    const local = byAppId.get(game.appid);
+    if (!local) return game;
+    const playtime_forever = game.playtime_forever > 0 ? game.playtime_forever : local.playtimeForever;
+    const rtime_last_played = game.rtime_last_played > 0 ? game.rtime_last_played : local.rtimeLastPlayed;
+    if (playtime_forever === game.playtime_forever && rtime_last_played === game.rtime_last_played) {
+      return game;
+    }
+    return { ...game, playtime_forever, rtime_last_played };
+  });
+}
+
+export interface LocalAppNameLike {
+  appid: number;
+  name: string;
+}
+
+export function applyLocalAppNames(
+  games: OwnedGame[],
+  localNames: readonly LocalAppNameLike[],
+): OwnedGame[] {
+  if (localNames.length === 0) return games;
+  const byAppId = new Map<number, string>();
+  for (const entry of localNames) {
+    const trimmed = entry.name.trim();
+    if (trimmed) byAppId.set(entry.appid, trimmed);
+  }
+  if (byAppId.size === 0) return games;
+  return games.map((game) => {
+    if (!isPlaceholderGameName(game.appid, game.name)) return game;
+    const resolved = byAppId.get(game.appid);
+    return resolved ? { ...game, name: resolved } : game;
+  });
+}
+
+export function buildDateAddedMap(
+  licenses: ReadonlyArray<{ appid: number; timeCreated?: number }>,
+): Record<number, number> {
+  const map: Record<number, number> = {};
+  for (const entry of licenses) {
+    if (!entry.timeCreated || entry.timeCreated <= 0) continue;
+    const prev = map[entry.appid];
+    if (prev == null || entry.timeCreated < prev) {
+      map[entry.appid] = entry.timeCreated;
+    }
+  }
+  return map;
+}

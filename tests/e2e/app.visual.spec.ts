@@ -1307,7 +1307,7 @@ test("keeps advanced category filters compact and searchable", async ({ page }) 
 
   await page.getByRole("button", { name: "Advanced", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Advanced Filters" });
-  const categories = dialog.getByRole("button", { name: /Categories 0\/12 selected/ });
+  const categories = dialog.getByRole("button", { name: /^Categories 0\/12 selected/ });
 
   await expect(categories).toBeVisible();
   await expect(dialog.getByText("Advanced Collection 12", { exact: true })).toHaveCount(0);
@@ -1315,6 +1315,83 @@ test("keeps advanced category filters compact and searchable", async ({ page }) 
   await dialog.getByPlaceholder("Search categories...").fill("Collection 12");
   await expect(dialog.getByText("Advanced Collection 12", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Advanced Collection 1", { exact: true })).toHaveCount(0);
+});
+
+test("filters active left-panel category by additional user categories in Advanced Filters", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const { useCategoryStore } = await import("/src/stores/categoryStore.ts");
+    const { useGameStore } = await import("/src/stores/gameStore.ts");
+    const games = Object.values(useGameStore.getState().games);
+    const first = games[0]?.appid;
+    const second = games[1]?.appid;
+    useCategoryStore.getState().setCollections([
+      {
+        id: "left-cat",
+        key: "user-collections.left-cat",
+        name: "Left Panel Group",
+        added: [first, second].filter((id): id is number => id != null),
+        removed: [],
+        timestamp: 1,
+        is_deleted: false,
+        is_dynamic: false,
+      },
+      {
+        id: "extra-cat",
+        key: "user-collections.extra-cat",
+        name: "Extra Filter Group",
+        added: [first].filter((id): id is number => id != null),
+        removed: [],
+        timestamp: 1,
+        is_deleted: false,
+        is_dynamic: false,
+      },
+    ]);
+  });
+
+  await page.getByRole("button", { name: /Left Panel Group/ }).click();
+  await expect(page.locator(".game-card")).toHaveCount(2);
+  await expect(page.getByTestId("statusbar")).toContainText("2 games");
+
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Advanced Filters" });
+  await dialog.getByRole("button", { name: /User Categories 0\/2 selected/ }).click();
+  await dialog.getByRole("button", { name: "Extra Filter Group", exact: true }).click();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+
+  await expect(page.locator(".game-card")).toHaveCount(1);
+  await expect(page.getByTestId("statusbar")).toContainText("1 games");
+});
+
+test("supports multi-select in grid view via checkboxes and Ctrl/Shift click", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".game-card").first()).toBeVisible();
+
+  const cards = page.locator(".game-card");
+  await cards.nth(0).hover();
+  await cards.nth(0).getByRole("button", { name: /^Select · / }).click();
+  await cards.nth(1).hover();
+  await cards.nth(1).getByRole("button", { name: /^Select · / }).click();
+
+  await expect(cards.nth(0)).toHaveAttribute("aria-selected", "true");
+  await expect(cards.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("statusbar")).toContainText("2 selected");
+
+  await cards.nth(3).click({ modifiers: ["Shift"] });
+  await expect(cards.nth(2)).toHaveAttribute("aria-selected", "true");
+  await expect(cards.nth(3)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("statusbar")).toContainText("4 selected");
+
+  await page.keyboard.press("Control+a");
+  const totalGrid = await cards.count();
+  await expect(page.getByTestId("statusbar")).toContainText(`${totalGrid} selected`);
+
+  await page.getByRole("button", { name: "List view", exact: true }).click();
+  await expect(page.locator(".game-row").first()).toBeVisible();
+  await page.locator(".game-row").first().click();
+  await page.keyboard.press("Control+a");
+  const totalList = await page.locator(".game-row").count();
+  await expect(page.getByTestId("statusbar")).toContainText(`${totalList} selected`);
 });
 
 test("AutoCat shows cached metadata suggestions and preview sorting controls", async ({ page }, testInfo) => {

@@ -50,9 +50,12 @@ import { useProtonDbStore } from "./stores/protonDbStore";
 import { useCustomArtworkStore } from "./stores/customArtworkStore";
 import {
   fetchLibrary,
+  fetchMissingAppNames,
   loadCollections,
   loadInstalledLibrary,
+  loadLocalAppNames,
   loadLocalLicenseLibrary,
+  loadLocalPlaytime,
   createManualBackup,
   fetchPlayerSummary,
   hideMainWindow,
@@ -68,7 +71,13 @@ import {
   MIN_UPDATE_CHECK_INTERVAL_HOURS,
   shouldCheckForAppUpdateAfterResume,
 } from "./lib/updater";
-import { mergeCollectionOnlyGames } from "./lib/libraryMerge";
+import {
+  applyLocalAppNames,
+  applyLocalPlaytime,
+  buildDateAddedMap,
+  isPlaceholderGameName,
+  mergeCollectionOnlyGames,
+} from "./lib/libraryMerge";
 import { reconcileLinkedAppIdImports } from "./lib/appIdImport";
 import {
   automationPublishDue,
@@ -733,10 +742,14 @@ function AppContent() {
         await useLibraryInboxStore.getState().hydrate();
       }
       const previousGameIds = new Set(Object.keys(useGameStore.getState().games).map(Number));
-      const [games, collections, installedAppIds] = await Promise.all([
+      const [games, collections, installedAppIds, localPlaytime, localLicenses] = await Promise.all([
         fetchLibrary(currentSettings.apiKey, currentSettings.steamId64),
         loadCollections(currentSettings.steamPath, currentSettings.steamId3),
         loadInstalledLibrary(currentSettings.steamPath).catch(() => null),
+        loadLocalPlaytime(currentSettings.steamPath, currentSettings.steamId3).catch(() => []),
+        currentSettings.steamPath && currentSettings.steamId3
+          ? loadLocalLicenseLibrary(currentSettings.steamPath, currentSettings.steamId3).catch(() => [])
+          : Promise.resolve([]),
         useFamilyStore.getState().hydrate(),
         useAppNameOverrideStore.getState().hydrate(),
         useAppIdImportStore.getState().hydrate(),
@@ -756,13 +769,24 @@ function AppContent() {
         games.map((game) => game.appid),
         useAppIdImportStore.getState().batches,
       ) : sourceCollections;
-      const mergedGames = mergeCollectionOnlyGames(
-        [...games, ...familyGames],
-        resolvedCollections,
-        cachedDetails,
-        appIndex,
-        useAppNameOverrideStore.getState().resolveName
+      const initialMerged = applyLocalPlaytime(
+        mergeCollectionOnlyGames(
+          [...games, ...familyGames],
+          resolvedCollections,
+          cachedDetails,
+          appIndex,
+          useAppNameOverrideStore.getState().resolveName
+        ),
+        localPlaytime
       );
+      const missingNameIds = initialMerged
+        .filter((game) => isPlaceholderGameName(game.appid, game.name))
+        .map((game) => game.appid);
+      const localNames = missingNameIds.length > 0 && currentSettings.steamPath
+        ? await loadLocalAppNames(currentSettings.steamPath, missingNameIds).catch(() => [])
+        : [];
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+      const mergedGames = applyLocalAppNames(initialMerged, localNames);
       const newGameCount =
         previousGameIds.size > 0
           ? mergedGames.filter((game) => !previousGameIds.has(game.appid)).length
@@ -775,6 +799,22 @@ function AppContent() {
       });
       setGames(mergedGames);
       setInstalledAppIds(installedAppIds);
+      useGameStore.getState().setDateAddedMap(buildDateAddedMap(localLicenses));
+      const stillMissingNameIds = mergedGames
+        .filter((game) => isPlaceholderGameName(game.appid, game.name))
+        .map((game) => game.appid);
+      if (stillMissingNameIds.length > 0) {
+        void fetchMissingAppNames(stillMissingNameIds)
+          .then((resolved) => {
+            if (resolved.length === 0 || !isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+            useAppNameOverrideStore.getState().mergeNames(resolved);
+            const current = Object.values(useGameStore.getState().games);
+            if (current.length > 0) {
+              useGameStore.getState().setGames(applyLocalAppNames(current, resolved));
+            }
+          })
+          .catch(() => {});
+      }
       usePlayHistoryStore.getState().observeLibrary(mergedGames);
       if (replaceCollections) {
         setCollections(collections);
@@ -1189,10 +1229,14 @@ function AppContent() {
     try {
       await ensureCriticalCaches();
       if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
-      const [cached, collections, installedAppIds] = await Promise.all([
+      const [cached, collections, installedAppIds, localPlaytime, localLicenses] = await Promise.all([
         loadOwnedGamesCache(currentSettings.steamId64),
         loadCollections(currentSettings.steamPath, currentSettings.steamId3).catch(() => []),
         loadInstalledLibrary(currentSettings.steamPath).catch(() => null),
+        loadLocalPlaytime(currentSettings.steamPath, currentSettings.steamId3).catch(() => []),
+        currentSettings.steamPath && currentSettings.steamId3
+          ? loadLocalLicenseLibrary(currentSettings.steamPath, currentSettings.steamId3).catch(() => [])
+          : Promise.resolve([]),
         useFamilyStore.getState().hydrate(),
         useAppNameOverrideStore.getState().hydrate(),
         useAppIdImportStore.getState().hydrate(),
@@ -1202,12 +1246,7 @@ function AppContent() {
       const appIndex = useSteamAppIndexStore.getState().data;
       const resolveName = useAppNameOverrideStore.getState().resolveName;
       let baseGames = cached?.games ?? [];
-      if (baseGames.length === 0 && currentSettings.steamPath && currentSettings.steamId3) {
-        const localLicenses = await loadLocalLicenseLibrary(
-          currentSettings.steamPath,
-          currentSettings.steamId3,
-        ).catch(() => []);
-        if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+      if (baseGames.length === 0 && localLicenses.length > 0) {
         baseGames = localLicenses.map((entry) => ({
           appid: entry.appid,
           name: resolveName(entry.appid) ?? cachedDetails[entry.appid]?.name ?? appIndex.apps[entry.appid] ?? `App ${entry.appid}`,
@@ -1217,13 +1256,24 @@ function AppContent() {
         }));
       }
       const familyGames = useFamilyStore.getState().sharedGamesAsOwned();
-      const mergedGames = mergeCollectionOnlyGames(
-        [...baseGames, ...familyGames],
-        collections,
-        cachedDetails,
-        appIndex,
-        resolveName,
+      const initialMerged = applyLocalPlaytime(
+        mergeCollectionOnlyGames(
+          [...baseGames, ...familyGames],
+          collections,
+          cachedDetails,
+          appIndex,
+          resolveName,
+        ),
+        localPlaytime,
       );
+      const missingNameIds = initialMerged
+        .filter((game) => isPlaceholderGameName(game.appid, game.name))
+        .map((game) => game.appid);
+      const localNames = missingNameIds.length > 0 && currentSettings.steamPath
+        ? await loadLocalAppNames(currentSettings.steamPath, missingNameIds).catch(() => [])
+        : [];
+      if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+      const mergedGames = applyLocalAppNames(initialMerged, localNames);
       if (!isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
       if (mergedGames.length === 0) {
         toast.getState().error(t("app.error.offlineEmpty"));
@@ -1231,6 +1281,22 @@ function AppContent() {
       }
       setGames(mergedGames);
       setInstalledAppIds(installedAppIds);
+      useGameStore.getState().setDateAddedMap(buildDateAddedMap(localLicenses));
+      const stillMissingNameIds = mergedGames
+        .filter((game) => isPlaceholderGameName(game.appid, game.name))
+        .map((game) => game.appid);
+      if (stillMissingNameIds.length > 0) {
+        void fetchMissingAppNames(stillMissingNameIds)
+          .then((resolved) => {
+            if (resolved.length === 0 || !isCurrentProfile(operation) || loadSeq !== libraryLoadSeqRef.current) return;
+            useAppNameOverrideStore.getState().mergeNames(resolved);
+            const current = Object.values(useGameStore.getState().games);
+            if (current.length > 0) {
+              useGameStore.getState().setGames(applyLocalAppNames(current, resolved));
+            }
+          })
+          .catch(() => {});
+      }
       setCollections(collections);
       toast.getState().info(t("app.offline.loaded", { count: mergedGames.length }));
     } catch (e) {

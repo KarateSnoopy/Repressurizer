@@ -7,7 +7,7 @@ import { useTagsStore } from "../../stores/tagsStore";
 import { useFamilyStore } from "../../stores/familyStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import type { OwnedGame } from "../../lib/types";
-import { Clock, UsersThree } from "@phosphor-icons/react";
+import { Check, Clock, UsersThree } from "@phosphor-icons/react";
 import { Tooltip } from "../ui/Tooltip";
 import { GameQuickActions, useGameLabels } from "./GameQuickActions";
 import { SteamImage } from "./SteamImage";
@@ -46,6 +46,7 @@ export const GameCard = memo(function GameCard({
   const allCatNames = categories.length > 2 ? categories.map((c) => c.name).join(", ") : undefined;
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent) => {
+    e.stopPropagation();
     const isCtrl = e.ctrlKey || e.metaKey;
     if (onSelectionClick?.(game.appid, e.shiftKey)) return;
     if (isCtrl) {
@@ -104,6 +105,24 @@ export const GameCard = memo(function GameCard({
         {isSelected && (
           <div className="absolute inset-0 bg-repressurizer-accent/15 pointer-events-none" />
         )}
+        <button
+          type="button"
+          aria-label={`${t("statusbar.kanbanTip.select")} · ${game.name}`}
+          aria-pressed={isSelected}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onSelectionClick?.(game.appid, e.shiftKey)) return;
+            toggleGameSelection(game.appid);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className={`focus-ring absolute bottom-1.5 left-1.5 flex size-6 items-center justify-center rounded-md border shadow-pop-sm transition-opacity ${
+            isSelected
+              ? "border-repressurizer-accent bg-repressurizer-accent text-white opacity-100"
+              : "border-repressurizer-border bg-repressurizer-surface/90 text-transparent opacity-0 hover:border-repressurizer-accent group-hover:opacity-100 group-focus-within:opacity-100"
+          }`}
+        >
+          <Check size={13} weight="bold" aria-hidden />
+        </button>
         {status !== "none" && (
           <div className="absolute right-1.5 top-1.5 max-w-[72%] rounded-md bg-repressurizer-surface shadow-pop-sm">
             <span title={statusLabel} className={`block truncate rounded-md px-1.5 py-0.5 text-xs font-medium ${statusMeta.color} ${statusMeta.bg}`}>

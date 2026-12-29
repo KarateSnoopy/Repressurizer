@@ -2703,5 +2703,15 @@
   "settings.apiKey.help": "Vérifiez la clé, l’identifiant Steam et la connexion, puis réessayez.",
   "settings.integration.sources": "Compatibilité Linux, jaquettes et durée des jeux",
   "settings.integration.keyRemoved": "Clé API supprimée.",
-  "settings.preview.autostart": "Le démarrage automatique est désactivé dans cette préversion locale."
+  "settings.preview.autostart": "Le démarrage automatique est désactivé dans cette préversion locale.",
+  "filter.userCategories": "Catégories utilisateur",
+  "filter.noUserCategories": "Aucune catégorie utilisateur disponible.",
+  "statusbar.removeFromAll": "Retirer de tout",
+  "context.removeAllFrom": "Tout retirer de",
+  "filter.inOtherCategory": "Dans une autre catégorie",
+  "sort.dateAdded": "Date d'ajout",
+  "sort.hint.dateAdded": "ajouté à la bibliothèque",
+  "filter.dateAdded": "Date d'ajout",
+  "filter.fromDate": "Du",
+  "filter.toDate": "Au"
 }

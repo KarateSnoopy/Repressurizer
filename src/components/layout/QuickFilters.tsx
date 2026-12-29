@@ -21,6 +21,7 @@ import {
 import { useT, type TranslationKey } from "../../lib/i18n";
 import type { FilterState } from "../../stores/gameStore";
 import { useGameStore } from "../../stores/gameStore";
+import { useCategoryStore } from "../../stores/categoryStore";
 import { useAdvancedFilterStore } from "../../stores/advancedFilterStore";
 import { useHltbStore } from "../../stores/hltbStore";
 import { useTagsStore } from "../../stores/tagsStore";
@@ -43,6 +44,7 @@ const advancedFlags = [
   ["onlyMissingDetails", "filter.missingMetadata"],
   ["onlyDelisted", "filter.likelyDelisted"],
   ["onlyCollectionOnly", "filter.localCollectionOnly"],
+  ["onlyInOtherCategory", "filter.inOtherCategory"],
 ] as const;
 type Change = (values: Partial<FilterState>) => void;
 type Panel = "hours" | "duration" | "statuses" | "tags" | "active";
@@ -70,6 +72,15 @@ function activeChips(f: FilterState, change: Change, t: ReturnType<typeof useT>)
   const quick = chips.length;
   const year = rangeText(f.minReleaseYear, f.maxReleaseYear);
   if (year) add(t("filter.release") + " " + year, { minReleaseYear: null, maxReleaseYear: null });
+  if (f.minDateAdded || f.maxDateAdded) {
+    const addedRange =
+      f.minDateAdded && f.maxDateAdded
+        ? `${f.minDateAdded}–${f.maxDateAdded}`
+        : f.minDateAdded
+          ? `≥ ${f.minDateAdded}`
+          : `≤ ${f.maxDateAdded}`;
+    add(t("filter.dateAdded") + " " + addedRange, { minDateAdded: null, maxDateAdded: null });
+  }
   const meta = rangeText(f.minMetacritic, f.maxMetacritic);
   if (meta) add("Metacritic " + meta, { minMetacritic: null, maxMetacritic: null });
   const ach = rangeText(f.minAchievementPct, f.maxAchievementPct, "%");
@@ -167,12 +178,20 @@ export function QuickFilters({ filters: f, setFilters: change, clear, advanced }
     return false;
   });
   const saved = useAdvancedFilterStore((s) => s.filters.find((item) => item.id === s.activeFilterId));
+  const collections = useCategoryStore((s) => s.collections);
   const rawTags = useTagsStore((s) => s.tags);
   const tags = useMemo(
     () => [...new Set([...Object.values(rawTags).flat(), ...f.tagFilter])].sort(),
     [rawTags, f.tagFilter],
   );
   const { chips, quick } = activeChips(f, change, t);
+  for (const key of f.categoryFilter) {
+    const name = collections.find((c) => c.key === key)?.name ?? key;
+    chips.push({
+      label: name,
+      remove: () => change({ categoryFilter: f.categoryFilter.filter((k) => k !== key) }),
+    });
+  }
   if (saved)
     chips.push({ label: saved.name, remove: () => useAdvancedFilterStore.getState().setActiveFilterId(null) });
   const [panel, setPanel] = useState<Panel | null>(null);

@@ -602,6 +602,12 @@ export async function installTauriMock(page: Page) {
           }
           case "load_installed_library":
             return [632470, 1145360, 39140];
+          case "load_local_playtime":
+            return [];
+          case "load_local_app_names":
+            return [];
+          case "fetch_missing_app_names":
+            return [];
           case "load_storage_inventory":
             return {
               libraries: [

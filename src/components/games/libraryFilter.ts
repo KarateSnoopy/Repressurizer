@@ -26,6 +26,7 @@ export interface LibraryData extends MatchContext {
   reviews: Record<number, GameReview>;
   diaryEntries?: Record<number, DiaryEntry> | null;
   removedFromDiary?: number[] | null;
+  dateAddedMap?: Record<number, number>;
 }
 
 export const recentCutoff = () => Math.floor(Date.now() / 1000) - 30 * 86400;
@@ -72,6 +73,12 @@ function advancedPredicate(filter: SavedAdvancedFilter, collections: SteamCollec
     !exclude.some((group) => group.has(id));
 }
 
+function parseDateBound(value: string | null, endOfDay: boolean): number | null {
+  if (!value) return null;
+  const parsed = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00"}`).getTime();
+  return Number.isFinite(parsed) ? parsed / 1000 : null;
+}
+
 function within(value: number | null | undefined, min: number | null, max: number | null) {
   return value != null && (min == null || value >= min) && (max == null || value <= max);
 }
@@ -87,6 +94,21 @@ export function createLibraryFilter(data: LibraryData, criteria: LibraryCriteria
   const custom = category && !isLibraryCategory(category);
   const collection = custom ? collections.find((c) => c.key === category && !c.is_deleted) : null;
   const members = collection && new Set(collection.added);
+  const filterCategorySets = f.categoryFilter.length
+    ? f.categoryFilter.map((key) => {
+        const match = collections.find((c) => c.key === key && !c.is_deleted);
+        return new Set(match?.added ?? []);
+      })
+    : null;
+  const otherCategoryMembers = f.onlyInOtherCategory
+    ? new Set(
+        collections
+          .filter((c) => userCollection(c) && c.key !== category)
+          .flatMap((c) => c.added),
+      )
+    : null;
+  const minDateAddedSec = parseDateBound(f.minDateAdded, false);
+  const maxDateAddedSec = parseDateBound(f.maxDateAdded, true);
   const preset = advanced && advancedPredicate(advanced, collections, hidden);
   const missingCategory =
     custom && !members
@@ -132,6 +154,8 @@ export function createLibraryFilter(data: LibraryData, criteria: LibraryCriteria
       return false;
     if (f.statuses.length && !f.statuses.includes(statuses[id] ?? "none")) return false;
     if (f.tagFilter.length && !f.tagFilter.every((tag) => tags[id]?.includes(tag))) return false;
+    if (filterCategorySets && !filterCategorySets.every((set) => set.has(id))) return false;
+    if (otherCategoryMembers && !otherCategoryMembers.has(id)) return false;
     if (f.onlyFamilyShared && !shared(id)) return false;
     if (f.onlyPossibleDuplicates && !data.duplicateAppIds?.has(id)) return false;
     if (f.onlyMissingDetails && details[id]) return false;
@@ -144,6 +168,9 @@ export function createLibraryFilter(data: LibraryData, criteria: LibraryCriteria
     if (f.minReleaseYear != null || f.maxReleaseYear != null) {
       const year = extractReleaseYear(bestAvailableReleaseDate(details[id]));
       if (!within(year, f.minReleaseYear, f.maxReleaseYear)) return false;
+    }
+    if (minDateAddedSec != null || maxDateAddedSec != null) {
+      if (!within(data.dateAddedMap?.[id], minDateAddedSec, maxDateAddedSec)) return false;
     }
     if (f.platforms.length && !f.platforms.some((key) => details[id]?.platforms?.[key])) return false;
     if (f.minMetacritic != null || f.maxMetacritic != null) {

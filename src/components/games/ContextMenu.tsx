@@ -6,7 +6,7 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { useStatusStore, STATUS_META, type GameStatus } from "../../stores/statusStore";
 import type { OwnedGame } from "../../lib/types";
 import { useT, type TranslationKey } from "../../lib/i18n";
-import { Eye, ArrowSquareOut, Check, EyeSlash, Play, Star, CaretRight, MagnifyingGlass } from "@phosphor-icons/react";
+import { Eye, ArrowSquareOut, Check, EyeSlash, Play, Star, CaretRight, MagnifyingGlass, FolderMinus } from "@phosphor-icons/react";
 import { colorWithAlpha, getCategoryColor } from "../../lib/categoryColors";
 
 const STATUS_OPTIONS: GameStatus[] = ["none", "playing", "beaten", "completed", "abandoned"];
@@ -24,7 +24,7 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
   const ref = useRef<HTMLDivElement>(null);
   const categoryRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: x, top: y });
-  const [categoryPanelOpen, setCategoryPanelOpen] = useState(false);
+  const [categoryPanelMode, setCategoryPanelMode] = useState<"add" | "remove" | null>(null);
   const [categorySearch, setCategorySearch] = useState("");
   const collections = useCategoryStore((s) => s.collections);
   const addGameToCategory = useCategoryStore((s) => s.addGameToCategory);
@@ -60,11 +60,20 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
     [collections]
   );
 
-  const filteredCollections = useMemo(() => {
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const removableCollections = useMemo(
+    () => isMulti
+      ? editableCollections.filter((col) => col.added.some((id) => selectedIdSet.has(id)))
+      : [],
+    [editableCollections, isMulti, selectedIdSet]
+  );
+
+  const panelCollections = useMemo(() => {
+    const base = categoryPanelMode === "remove" ? removableCollections : editableCollections;
     const query = categorySearch.trim().toLowerCase();
-    if (!query) return editableCollections;
-    return editableCollections.filter((c) => c.name.toLowerCase().includes(query));
-  }, [categorySearch, editableCollections]);
+    if (!query) return base;
+    return base.filter((c) => c.name.toLowerCase().includes(query));
+  }, [categoryPanelMode, categorySearch, editableCollections, removableCollections]);
 
   const hiddenCollection = collections.find((c) => c.id === "hidden");
   const favoriteCollection = collections.find((c) => c.id === "favorite");
@@ -121,7 +130,7 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
     const nextLeft = Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin));
     const nextTop = Math.max(margin, Math.min(y, window.innerHeight - rect.height - margin));
     setPosition({ left: nextLeft, top: nextTop });
-  }, [x, y, editableCollections.length, categoryPanelOpen]);
+  }, [x, y, editableCollections.length, categoryPanelMode]);
 
   const categoryPanelStyle: React.CSSProperties = {
     position: "fixed",
@@ -143,8 +152,11 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
 
   const handleToggleCategory = (key: string) => {
     if (isMulti) {
-      const ids = Object.keys(selectedGameIds).map(Number);
-      addGamesToCategory(key, ids);
+      if (categoryPanelMode === "remove") {
+        removeGamesFromCategory(key, selectedIds);
+      } else {
+        addGamesToCategory(key, selectedIds);
+      }
     } else {
       if (gameInCategory(key)) {
         removeGameFromCategory(key, game.appid);
@@ -262,9 +274,9 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
           <div className="border-t border-repressurizer-border" />
           <div className="py-1">
             <button
-              onClick={() => setCategoryPanelOpen((v) => !v)}
+              onClick={() => setCategoryPanelMode((m) => (m === "add" ? null : "add"))}
               className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors ${
-                categoryPanelOpen
+                categoryPanelMode === "add"
                   ? "bg-repressurizer-surface-hover text-white"
                   : "text-repressurizer-text hover:bg-repressurizer-surface-hover"
               }`}
@@ -278,11 +290,28 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
               </span>
               <CaretRight size={12} className="text-repressurizer-text-faint" />
             </button>
+            {isMulti && removableCollections.length > 0 && (
+              <button
+                onClick={() => setCategoryPanelMode((m) => (m === "remove" ? null : "remove"))}
+                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors ${
+                  categoryPanelMode === "remove"
+                    ? "bg-repressurizer-surface-hover text-repressurizer-danger"
+                    : "text-repressurizer-danger/80 hover:bg-repressurizer-surface-hover hover:text-repressurizer-danger"
+                }`}
+              >
+                <FolderMinus size={14} className="shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{t("context.removeAllFrom")}</span>
+                <span className="font-mono text-[10px] text-repressurizer-text-faint tabular-nums">
+                  {removableCollections.length}
+                </span>
+                <CaretRight size={12} className="text-repressurizer-text-faint" />
+              </button>
+            )}
           </div>
         </>
       )}
       </div>
-      {categoryPanelOpen && editableCollections.length > 0 && (
+      {categoryPanelMode && (categoryPanelMode === "remove" ? removableCollections.length > 0 : editableCollections.length > 0) && (
         <div
           ref={categoryRef}
           style={categoryPanelStyle}
@@ -290,7 +319,9 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
         >
           <div className="border-b border-repressurizer-border px-3 py-2">
             <p className="mb-2 text-[10px] font-medium uppercase tracking-wider text-repressurizer-text-faint">
-              {isMulti ? t("context.addAllTo") : t("context.categories")}
+              {isMulti
+                ? t(categoryPanelMode === "remove" ? "context.removeAllFrom" : "context.addAllTo")
+                : t("context.categories")}
             </p>
             <div className="flex items-center gap-2 rounded-lg border border-repressurizer-border bg-repressurizer-bg px-2 py-1.5">
               <MagnifyingGlass size={12} className="text-repressurizer-text-faint" />
@@ -304,7 +335,7 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
             </div>
           </div>
           <div className="min-h-0 overflow-auto py-1">
-            {filteredCollections.map((col) => {
+            {panelCollections.map((col) => {
               const inCat = !isMulti && gameInCategory(col.key);
               const categoryColor = getCategoryColor(col, categoryColors);
               return (
@@ -336,7 +367,7 @@ export function ContextMenu({ x, y, game, onClose, onViewDetails }: ContextMenuP
                 </button>
               );
             })}
-            {filteredCollections.length === 0 && (
+            {panelCollections.length === 0 && (
               <p className="px-3 py-6 text-center text-xs text-repressurizer-text-faint">
                 {t("common.noResults")}
               </p>

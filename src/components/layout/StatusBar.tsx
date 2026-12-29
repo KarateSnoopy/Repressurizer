@@ -129,6 +129,8 @@ function FetchPopover({
 export function StatusBar({ showKanbanTip = false }: { showKanbanTip?: boolean }) {
   const t = useT();
   const gameCount = useGameStore((s) => Object.keys(s.games).length);
+  const filteredGameCount = useGameStore((s) => s.filteredGameCount);
+  const displayedGameCount = filteredGameCount ?? gameCount;
   const games = useGameStore((s) => s.games);
   const details = useGameStore((s) => s.details);
   const selectedGameIds = useGameStore((s) => s.selectedGameIds);
@@ -192,6 +194,7 @@ export function StatusBar({ showKanbanTip = false }: { showKanbanTip?: boolean }
   const activeCategory = useCategoryStore((s) => s.activeCategory);
   const addGamesToCategory = useCategoryStore((s) => s.addGamesToCategory);
   const removeGamesFromCategory = useCategoryStore((s) => s.removeGamesFromCategory);
+  const removeGamesFromAllCategories = useCategoryStore((s) => s.removeGamesFromAllCategories);
   const setBulkStatus = useStatusStore((s) => s.setBulkStatus);
 
   // The active category, if it's a removable user collection
@@ -261,7 +264,12 @@ export function StatusBar({ showKanbanTip = false }: { showKanbanTip?: boolean }
       className="flex items-center gap-4 border-t border-repressurizer-border-subtle bg-repressurizer-surface/50 px-4 py-1 text-[11px] text-repressurizer-text-faint font-mono tabular-nums"
       onMouseDown={() => { setShowDetailsPopover(false); setShowHltbPopover(false); setShowAchievementsPopover(false); setShowRatingsPopover(false); setShowReleaseDatesPopover(false); }}
     >
-      <span className="shrink-0">{t("statusbar.games", { count: gameCount })}</span>
+      <span
+        className="shrink-0"
+        title={filteredGameCount != null && filteredGameCount !== gameCount ? t("statusbar.games", { count: gameCount }) : undefined}
+      >
+        {t("statusbar.games", { count: displayedGameCount })}
+      </span>
       <span className="shrink-0">{t("statusbar.categories", { count: categoryCount })}</span>
       <span className="hidden shrink-0 items-center gap-1.5 text-repressurizer-text-muted lg:inline-flex" title={t("statusbar.palette")}>
         <StatusBarKey>Ctrl+K</StatusBarKey>
@@ -321,6 +329,17 @@ export function StatusBar({ showKanbanTip = false }: { showKanbanTip?: boolean }
               </div>
             )}
           </div>
+
+          {/* Remove from all categories */}
+          <button
+            type="button"
+            onClick={() => { removeGamesFromAllCategories(selectedIds); clearSelection(); }}
+            className="inline-flex items-center gap-1 rounded-md border border-repressurizer-danger/30 bg-repressurizer-surface px-2 py-0.5 text-[10px] text-repressurizer-danger/70 transition-colors hover:border-repressurizer-danger hover:text-repressurizer-danger"
+            title={t("statusbar.removeFromAll")}
+          >
+            <FolderMinus size={11} />
+            {t("statusbar.removeFromAll")}
+          </button>
 
           {/* Remove from current category */}
           {activeColl && (

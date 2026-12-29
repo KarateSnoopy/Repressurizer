@@ -107,6 +107,8 @@ function AdvancedFiltersDialog({
   const [categoryStates, setCategoryStates] = useState<Record<string, AdvancedCategoryState>>({});
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [categorySearch, setCategorySearch] = useState("");
+  const [userCategoriesOpen, setUserCategoriesOpen] = useState(() => filters.categoryFilter.length > 0);
+  const [userCategorySearch, setUserCategorySearch] = useState("");
   const [hiddenState, setHiddenState] = useState<AdvancedSpecialState>("any");
   const [uncategorizedState, setUncategorizedState] = useState<AdvancedSpecialState>("any");
   const selectedCategoryCount = Object.keys(categoryStates).length;
@@ -115,6 +117,19 @@ function AdvancedFiltersDialog({
     if (!query) return collections;
     return collections.filter((collection) => collection.name.toLocaleLowerCase().includes(query));
   }, [categorySearch, collections]);
+  const visibleUserCollections = useMemo(() => {
+    const query = userCategorySearch.trim().toLocaleLowerCase();
+    if (!query) return collections;
+    return collections.filter((collection) => collection.name.toLocaleLowerCase().includes(query));
+  }, [userCategorySearch, collections]);
+
+  const toggleCategoryFilter = (key: string) => {
+    setFilters({
+      categoryFilter: filters.categoryFilter.includes(key)
+        ? filters.categoryFilter.filter((k) => k !== key)
+        : [...filters.categoryFilter, key],
+    });
+  };
 
   const togglePlatform = (platform: FilterState["platforms"][number]) => {
     setFilters({
@@ -210,6 +225,213 @@ function AdvancedFiltersDialog({
         </div>
 
         <div className="max-h-[72vh] space-y-5 overflow-auto p-5">
+          <section className="space-y-2">
+            <SectionTitle>{t("filter.userCategories")}</SectionTitle>
+            {collections.length > 0 ? (
+              <div className="overflow-hidden rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg">
+                <button
+                  type="button"
+                  onClick={() => setUserCategoriesOpen((open) => !open)}
+                  aria-expanded={userCategoriesOpen}
+                  className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-repressurizer-surface-hover/50"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-xs font-medium text-repressurizer-text">{t("filter.userCategories")}</span>
+                    <span className="mt-0.5 block text-[11px] text-repressurizer-text-faint">
+                      {t("export.categorySelected", { selected: filters.categoryFilter.length, total: collections.length })}
+                    </span>
+                  </span>
+                  <CaretDown
+                    size={14}
+                    className={`shrink-0 text-repressurizer-text-muted transition-transform ${userCategoriesOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {filters.categoryFilter.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 border-t border-repressurizer-border-subtle px-3 py-2">
+                    {filters.categoryFilter.map((key) => {
+                      const name = collections.find((c) => c.key === key)?.name ?? key;
+                      return (
+                        <ToggleChip key={key} active onClick={() => toggleCategoryFilter(key)}>
+                          <span className="inline-flex items-center gap-1">
+                            <span>{name}</span>
+                            <X size={11} />
+                          </span>
+                        </ToggleChip>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {userCategoriesOpen && (
+                  <div className="border-t border-repressurizer-border-subtle p-2.5">
+                    {collections.length > 6 && (
+                      <input
+                        type="search"
+                        value={userCategorySearch}
+                        onChange={(event) => setUserCategorySearch(event.target.value)}
+                        placeholder={t("export.categorySearch")}
+                        className="mb-2.5 w-full rounded-lg border border-repressurizer-border bg-repressurizer-surface px-3 py-2 text-xs text-repressurizer-text placeholder:text-repressurizer-text-faint focus:border-repressurizer-accent focus:outline-none"
+                      />
+                    )}
+                    {visibleUserCollections.length > 0 ? (
+                      <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+                        {visibleUserCollections.map((collection) => (
+                          <ToggleChip
+                            key={collection.key}
+                            active={filters.categoryFilter.includes(collection.key)}
+                            onClick={() => toggleCategoryFilter(collection.key)}
+                          >
+                            {collection.name}
+                          </ToggleChip>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="rounded-lg px-3 py-4 text-center text-xs text-repressurizer-text-faint">
+                        {t("common.noResults")}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="rounded-lg border border-repressurizer-border-subtle px-3 py-2 text-xs text-repressurizer-text-faint">
+                {t("filter.noUserCategories")}
+              </p>
+            )}
+          </section>
+
+          <section className="space-y-2">
+            <SectionTitle>{t("filter.release")}</SectionTitle>
+            <div className="grid grid-cols-2 gap-2">
+              <NumberField
+                label={t("filter.minYear")}
+                value={filters.minReleaseYear}
+                min={1970}
+                max={2100}
+                onChange={(value) => setFilters({ minReleaseYear: value })}
+              />
+              <NumberField
+                label={t("filter.maxYear")}
+                value={filters.maxReleaseYear}
+                min={1970}
+                max={2100}
+                onChange={(value) => setFilters({ maxReleaseYear: value })}
+              />
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <SectionTitle>{t("filter.dateAdded")}</SectionTitle>
+            <div className="grid grid-cols-2 gap-2">
+              <DateField
+                label={t("filter.fromDate")}
+                value={filters.minDateAdded}
+                max={filters.maxDateAdded ?? undefined}
+                onChange={(value) => setFilters({ minDateAdded: value })}
+              />
+              <DateField
+                label={t("filter.toDate")}
+                value={filters.maxDateAdded}
+                min={filters.minDateAdded ?? undefined}
+                onChange={(value) => setFilters({ maxDateAdded: value })}
+              />
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <SectionTitle>{t("filter.scores")}</SectionTitle>
+            <div className="grid grid-cols-2 gap-2">
+              <NumberField
+                label={t("filter.minMetacritic")}
+                value={filters.minMetacritic}
+                min={0}
+                max={100}
+                onChange={(value) => setFilters({ minMetacritic: value })}
+              />
+              <NumberField
+                label={t("filter.maxMetacritic")}
+                value={filters.maxMetacritic}
+                min={0}
+                max={100}
+                onChange={(value) => setFilters({ maxMetacritic: value })}
+              />
+              <NumberField
+                label={t("filter.minAchievements")}
+                value={filters.minAchievementPct}
+                min={0}
+                max={100}
+                suffix="%"
+                onChange={(value) => setFilters({ minAchievementPct: value })}
+              />
+              <NumberField
+                label={t("filter.maxAchievements")}
+                value={filters.maxAchievementPct}
+                min={0}
+                max={100}
+                suffix="%"
+                onChange={(value) => setFilters({ maxAchievementPct: value })}
+              />
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <SectionTitle>{t("filter.platform")}</SectionTitle>
+            <div className="flex flex-wrap gap-2">
+              {(["windows", "mac", "linux"] as const).map((platform) => (
+                <ToggleChip
+                  key={platform}
+                  active={filters.platforms.includes(platform)}
+                  onClick={() => togglePlatform(platform)}
+                >
+                  {platform === "mac" ? "Mac" : platform[0].toUpperCase() + platform.slice(1)}
+                </ToggleChip>
+              ))}
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <SectionTitle>{t("filter.libraryState")}</SectionTitle>
+            <div className="flex flex-wrap gap-2">
+              <ToggleChip
+                active={filters.onlyFamilyShared}
+                onClick={() => setFilters({ onlyFamilyShared: !filters.onlyFamilyShared })}
+              >
+                {t("filter.familyShared")}
+              </ToggleChip>
+              <ToggleChip
+                active={filters.onlyPossibleDuplicates}
+                onClick={() => setFilters({ onlyPossibleDuplicates: !filters.onlyPossibleDuplicates })}
+              >
+                {t("filter.possibleDuplicates")}
+              </ToggleChip>
+              <ToggleChip
+                active={filters.onlyCollectionOnly}
+                onClick={() => setFilters({ onlyCollectionOnly: !filters.onlyCollectionOnly })}
+              >
+                {t("filter.localCollectionOnly")}
+              </ToggleChip>
+              <ToggleChip
+                active={filters.onlyMissingDetails}
+                onClick={() => setFilters({ onlyMissingDetails: !filters.onlyMissingDetails })}
+              >
+                {t("filter.missingMetadata")}
+              </ToggleChip>
+              <ToggleChip
+                active={filters.onlyDelisted}
+                onClick={() => setFilters({ onlyDelisted: !filters.onlyDelisted })}
+              >
+                {t("filter.likelyDelisted")}
+              </ToggleChip>
+              <ToggleChip
+                active={filters.onlyInOtherCategory}
+                onClick={() => setFilters({ onlyInOtherCategory: !filters.onlyInOtherCategory })}
+              >
+                {t("filter.inOtherCategory")}
+              </ToggleChip>
+            </div>
+          </section>
+
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <SectionTitle>{t("filter.advanced.savedCategoryFilter")}</SectionTitle>
@@ -347,116 +569,9 @@ function AdvancedFiltersDialog({
                 </div>
               ) : (
                 <p className="rounded-lg border border-repressurizer-border-subtle px-3 py-2 text-xs text-repressurizer-text-faint">
-                  No user categories available.
+                  {t("filter.noUserCategories")}
                 </p>
               )}
-            </div>
-          </section>
-
-          <section className="space-y-2">
-            <SectionTitle>{t("filter.release")}</SectionTitle>
-            <div className="grid grid-cols-2 gap-2">
-              <NumberField
-                label={t("filter.minYear")}
-                value={filters.minReleaseYear}
-                min={1970}
-                max={2100}
-                onChange={(value) => setFilters({ minReleaseYear: value })}
-              />
-              <NumberField
-                label={t("filter.maxYear")}
-                value={filters.maxReleaseYear}
-                min={1970}
-                max={2100}
-                onChange={(value) => setFilters({ maxReleaseYear: value })}
-              />
-            </div>
-          </section>
-
-          <section className="space-y-2">
-            <SectionTitle>{t("filter.scores")}</SectionTitle>
-            <div className="grid grid-cols-2 gap-2">
-              <NumberField
-                label={t("filter.minMetacritic")}
-                value={filters.minMetacritic}
-                min={0}
-                max={100}
-                onChange={(value) => setFilters({ minMetacritic: value })}
-              />
-              <NumberField
-                label={t("filter.maxMetacritic")}
-                value={filters.maxMetacritic}
-                min={0}
-                max={100}
-                onChange={(value) => setFilters({ maxMetacritic: value })}
-              />
-              <NumberField
-                label={t("filter.minAchievements")}
-                value={filters.minAchievementPct}
-                min={0}
-                max={100}
-                suffix="%"
-                onChange={(value) => setFilters({ minAchievementPct: value })}
-              />
-              <NumberField
-                label={t("filter.maxAchievements")}
-                value={filters.maxAchievementPct}
-                min={0}
-                max={100}
-                suffix="%"
-                onChange={(value) => setFilters({ maxAchievementPct: value })}
-              />
-            </div>
-          </section>
-
-          <section className="space-y-2">
-            <SectionTitle>{t("filter.platform")}</SectionTitle>
-            <div className="flex flex-wrap gap-2">
-              {(["windows", "mac", "linux"] as const).map((platform) => (
-                <ToggleChip
-                  key={platform}
-                  active={filters.platforms.includes(platform)}
-                  onClick={() => togglePlatform(platform)}
-                >
-                  {platform === "mac" ? "Mac" : platform[0].toUpperCase() + platform.slice(1)}
-                </ToggleChip>
-              ))}
-            </div>
-          </section>
-
-          <section className="space-y-2">
-            <SectionTitle>{t("filter.libraryState")}</SectionTitle>
-            <div className="flex flex-wrap gap-2">
-              <ToggleChip
-                active={filters.onlyFamilyShared}
-                onClick={() => setFilters({ onlyFamilyShared: !filters.onlyFamilyShared })}
-              >
-                {t("filter.familyShared")}
-              </ToggleChip>
-              <ToggleChip
-                active={filters.onlyPossibleDuplicates}
-                onClick={() => setFilters({ onlyPossibleDuplicates: !filters.onlyPossibleDuplicates })}
-              >
-                {t("filter.possibleDuplicates")}
-              </ToggleChip>
-              <ToggleChip
-                active={filters.onlyCollectionOnly}
-                onClick={() => setFilters({ onlyCollectionOnly: !filters.onlyCollectionOnly })}
-              >
-                {t("filter.localCollectionOnly")}
-              </ToggleChip>
-              <ToggleChip
-                active={filters.onlyMissingDetails}
-                onClick={() => setFilters({ onlyMissingDetails: !filters.onlyMissingDetails })}
-              >
-                {t("filter.missingMetadata")}
-              </ToggleChip>
-              <ToggleChip
-                active={filters.onlyDelisted}
-                onClick={() => setFilters({ onlyDelisted: !filters.onlyDelisted })}
-              >
-                {t("filter.likelyDelisted")}
-              </ToggleChip>
             </div>
           </section>
         </div>
@@ -519,6 +634,36 @@ function NumberField({
         />
         {suffix && <span className="text-xs text-repressurizer-text-faint">{suffix}</span>}
       </span>
+    </label>
+  );
+}
+
+function DateField({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: string | null;
+  min?: string;
+  max?: string;
+  onChange: (value: string | null) => void;
+}) {
+  return (
+    <label className="block rounded-xl border border-repressurizer-border-subtle bg-repressurizer-bg px-3 py-2">
+      <span className="block text-[10px] uppercase tracking-wider text-repressurizer-text-faint">
+        {label}
+      </span>
+      <input
+        type="date"
+        min={min}
+        max={max}
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value || null)}
+        className="mt-1 w-full bg-transparent font-mono text-sm text-repressurizer-text tabular-nums focus:outline-none [color-scheme:dark]"
+      />
     </label>
   );
 }

@@ -2703,5 +2703,15 @@
   "settings.apiKey.help": "Comprueba la clave, el ID de Steam y la conexión. Después vuelve a intentarlo.",
   "settings.integration.sources": "Compatibilidad con Linux, portadas y duración de los juegos",
   "settings.integration.keyRemoved": "Clave de API eliminada.",
-  "settings.preview.autostart": "El inicio automático está desactivado en esta versión preliminar local."
+  "settings.preview.autostart": "El inicio automático está desactivado en esta versión preliminar local.",
+  "filter.userCategories": "Categorías de usuario",
+  "filter.noUserCategories": "No hay categorías de usuario disponibles.",
+  "statusbar.removeFromAll": "Quitar de todas",
+  "context.removeAllFrom": "Quitar todo de",
+  "filter.inOtherCategory": "En otra categoría",
+  "sort.dateAdded": "Fecha de adición",
+  "sort.hint.dateAdded": "añadido a la biblioteca",
+  "filter.dateAdded": "Fecha de adición",
+  "filter.fromDate": "Desde",
+  "filter.toDate": "Hasta"
 }

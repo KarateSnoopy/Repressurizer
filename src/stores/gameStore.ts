@@ -111,10 +111,13 @@ export interface FilterState {
   statuses: GameStatus[]; // empty = all statuses
   onlyUnplayed: boolean;
   tagFilter: string[];    // empty = all tags
+  categoryFilter: string[]; // empty = all categories
   minHltbHours: number | null;
   maxHltbHours: number | null;
   minReleaseYear: number | null;
   maxReleaseYear: number | null;
+  minDateAdded: string | null;
+  maxDateAdded: string | null;
   platforms: Array<"windows" | "mac" | "linux">;
   minMetacritic: number | null;
   maxMetacritic: number | null;
@@ -125,6 +128,7 @@ export interface FilterState {
   onlyMissingDetails: boolean;
   onlyDelisted: boolean;
   onlyCollectionOnly: boolean;
+  onlyInOtherCategory: boolean;
 }
 
 const DEFAULT_FILTERS: FilterState = {
@@ -134,10 +138,13 @@ const DEFAULT_FILTERS: FilterState = {
   statuses: [],
   onlyUnplayed: false,
   tagFilter: [],
+  categoryFilter: [],
   minHltbHours: null,
   maxHltbHours: null,
   minReleaseYear: null,
   maxReleaseYear: null,
+  minDateAdded: null,
+  maxDateAdded: null,
   platforms: [],
   minMetacritic: null,
   maxMetacritic: null,
@@ -148,6 +155,7 @@ const DEFAULT_FILTERS: FilterState = {
   onlyMissingDetails: false,
   onlyDelisted: false,
   onlyCollectionOnly: false,
+  onlyInOtherCategory: false,
 };
 
 export type SortBy =
@@ -162,6 +170,7 @@ export type SortBy =
   | "steamReviews"
   | "reviewCount"
   | "releaseDate"
+  | "dateAdded"
   | "price"
   | "userRating";
 export type ViewMode = "grid" | "list";
@@ -205,6 +214,8 @@ interface GameState {
   viewMode: ViewMode;
   selectedGameIds: Record<number, boolean>;
   filters: FilterState;
+  filteredGameCount: number | null;
+  dateAddedMap: Record<number, number>;
 
   setGames: (games: OwnedGame[]) => void;
   mergeGames: (games: OwnedGame[]) => void;
@@ -228,6 +239,8 @@ interface GameState {
   clearSelection: () => void;
   setFilters: (filters: Partial<FilterState>) => void;
   resetFilters: () => void;
+  setFilteredGameCount: (count: number | null) => void;
+  setDateAddedMap: (dateAddedMap: Record<number, number>) => void;
 
   // Helpers
   gameList: () => OwnedGame[];
@@ -249,6 +262,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   viewMode: loadViewMode(),
   selectedGameIds: {},
   filters: { ...DEFAULT_FILTERS },
+  filteredGameCount: null,
+  dateAddedMap: {},
 
   setGames: (games) =>
     set((state) => {
@@ -518,6 +533,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   resetFilters: () => set({ filters: { ...DEFAULT_FILTERS } }),
 
+  setFilteredGameCount: (filteredGameCount) => set({ filteredGameCount }),
+
+  setDateAddedMap: (dateAddedMap) => set({ dateAddedMap }),
+
   gameList: () => Object.values(get().games),
   gameCount: () => Object.keys(get().games).length,
   selectedCount: () => Object.keys(get().selectedGameIds).length,
@@ -531,10 +550,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       f.statuses.length > 0 ||
       f.onlyUnplayed ||
       f.tagFilter.length > 0 ||
+      f.categoryFilter.length > 0 ||
       f.minHltbHours !== null ||
       f.maxHltbHours !== null ||
       f.minReleaseYear !== null ||
       f.maxReleaseYear !== null ||
+      f.minDateAdded !== null ||
+      f.maxDateAdded !== null ||
       f.platforms.length > 0 ||
       f.minMetacritic !== null ||
       f.maxMetacritic !== null ||
@@ -544,7 +566,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       f.onlyPossibleDuplicates ||
       f.onlyMissingDetails ||
       f.onlyDelisted ||
-      f.onlyCollectionOnly
+      f.onlyCollectionOnly ||
+      f.onlyInOtherCategory
     );
   },
 }));

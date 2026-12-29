@@ -2703,5 +2703,15 @@
   "settings.apiKey.help": "Controlla la chiave, l’ID Steam e la connessione, poi riprova.",
   "settings.integration.sources": "Compatibilità Linux, copertine e durata dei giochi",
   "settings.integration.keyRemoved": "Chiave API rimossa.",
-  "settings.preview.autostart": "L’avvio automatico è disattivato in questa anteprima locale."
+  "settings.preview.autostart": "L’avvio automatico è disattivato in questa anteprima locale.",
+  "filter.userCategories": "Categorie utente",
+  "filter.noUserCategories": "Nessuna categoria utente disponibile.",
+  "statusbar.removeFromAll": "Rimuovi da tutte",
+  "context.removeAllFrom": "Rimuovi tutti da",
+  "filter.inOtherCategory": "In un'altra categoria",
+  "sort.dateAdded": "Data aggiunta",
+  "sort.hint.dateAdded": "aggiunto alla libreria",
+  "filter.dateAdded": "Data aggiunta",
+  "filter.fromDate": "Dal",
+  "filter.toDate": "Al"
 }

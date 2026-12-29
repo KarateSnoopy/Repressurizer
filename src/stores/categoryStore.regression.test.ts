@@ -273,4 +273,21 @@ describe("collection mutation regressions", () => {
     expect(games("large")).toHaveLength(5000);
     expect(games("other")).toEqual([11]);
   });
+
+  it("removes selected games from all user categories while preserving dynamic and hidden collections", () => {
+    state().setCollections([
+      collection("a", [10, 20, 30]),
+      collection("b", [20, 40]),
+      { ...collection("hidden", [10, 20]), id: "hidden", key: "user-collections.hidden" },
+      { ...collection("dyn", [10, 20]), is_dynamic: true },
+    ]);
+    state().removeGamesFromAllCategories([10, 20]);
+    expect(games("a")).toEqual([30]);
+    expect(games("b")).toEqual([40]);
+    expect(games("user-collections.hidden")).toEqual([10, 20]);
+    expect(games("dyn")).toEqual([10, 20]);
+    state().undo();
+    expect(games("a")).toEqual([10, 20, 30]);
+    expect(games("b")).toEqual([20, 40]);
+  });
 });

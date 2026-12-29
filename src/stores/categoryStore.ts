@@ -30,6 +30,7 @@ interface CategoryState {
   removeGameFromCategory: (key: string, appId: number) => void;
   addGamesToCategory: (key: string, appIds: number[]) => void;
   removeGamesFromCategory: (key: string, appIds: number[]) => void;
+  removeGamesFromAllCategories: (appIds: number[]) => void;
   mergeCategories: (sourceKey: string, targetKey: string) => void;
   /** Merge all keys in `selectedKeys` into `targetKey` (target remains; others removed). */
   mergeCategoriesIntoTarget: (selectedKeys: string[], targetKey: string) => void;
@@ -243,6 +244,27 @@ export const useCategoryStore = create<CategoryState>((set, get) => ({
         collections: state.collections.map((collection) =>
           collection === target ? { ...collection, added } : collection,
         ),
+      };
+    }),
+
+  removeGamesFromAllCategories: (appIds) =>
+    set((state) => {
+      const removed = new Set(appIds);
+      if (removed.size === 0) return state;
+      let changed = false;
+      const collections = state.collections.map((collection) => {
+        if (collection.is_dynamic || collection.id === "hidden" || collection.key === "user-collections.hidden") {
+          return collection;
+        }
+        const added = collection.added.filter((id) => !removed.has(id));
+        if (added.length === collection.added.length) return collection;
+        changed = true;
+        return { ...collection, added };
+      });
+      if (!changed) return state;
+      return {
+        ...pushHistory(state),
+        collections,
       };
     }),
 

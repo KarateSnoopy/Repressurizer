@@ -211,3 +211,62 @@ pub(super) fn is_transient_library_app(game: &OwnedGame) -> bool {
         || words.contains(&"playtest")
         || words.last() == Some(&"demo")
 }
+
+pub async fn fetch_missing_app_names(
+    app_ids: Vec<u64>,
+) -> Result<Vec<crate::steam::local_library::LocalAppName>, String> {
+    let unique_ids: Vec<u64> = app_ids
+        .into_iter()
+        .filter(|&id| id > 0)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if unique_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let client = client_for_scope(HttpProxyScope::SteamStore, Some("Repressurizer/0.1"))?;
+    let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+    let mut handles = Vec::with_capacity(unique_ids.len());
+
+    for appid in unique_ids {
+        let client = client.clone();
+        let permit = semaphore.clone();
+        handles.push(tokio::spawn(async move {
+            let Ok(_guard) = permit.acquire_owned().await else {
+                return None;
+            };
+            let url = format!("https://api.steamcmd.net/v1/info/{appid}");
+            let response = client
+                .get(&url)
+                .timeout(std::time::Duration::from_secs(5))
+                .send()
+                .await
+                .ok()?;
+            if !response.status().is_success() {
+                return None;
+            }
+            let json: serde_json::Value = response.json().await.ok()?;
+            let name = json
+                .get("data")?
+                .get(appid.to_string())?
+                .get("common")?
+                .get("name")?
+                .as_str()?
+                .trim()
+                .to_string();
+            if name.is_empty() {
+                return None;
+            }
+            Some(crate::steam::local_library::LocalAppName { appid, name })
+        }));
+    }
+
+    let mut resolved = Vec::new();
+    for handle in handles {
+        if let Ok(Some(entry)) = handle.await {
+            resolved.push(entry);
+        }
+    }
+    Ok(resolved)
+}

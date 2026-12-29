@@ -2703,5 +2703,15 @@
   "settings.apiKey.help": "Check the key, Steam ID and network connection, then try again.",
   "settings.integration.sources": "Linux compatibility, artwork and game length",
   "settings.integration.keyRemoved": "API key removed.",
-  "settings.preview.autostart": "Start at sign-in is disabled in this local preview."
+  "settings.preview.autostart": "Start at sign-in is disabled in this local preview.",
+  "filter.userCategories": "User Categories",
+  "filter.noUserCategories": "No user categories available.",
+  "statusbar.removeFromAll": "Remove from all",
+  "context.removeAllFrom": "Remove all from",
+  "filter.inOtherCategory": "In another category",
+  "sort.dateAdded": "Date Added",
+  "sort.hint.dateAdded": "added to library",
+  "filter.dateAdded": "Date Added",
+  "filter.fromDate": "From",
+  "filter.toDate": "To"
 }

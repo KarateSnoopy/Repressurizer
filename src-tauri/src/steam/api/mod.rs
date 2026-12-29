@@ -28,6 +28,13 @@ pub async fn fetch_steam_app_list(api_key: String) -> Result<Vec<SteamAppListIte
 }
 
 #[tauri::command]
+pub async fn fetch_missing_app_names(
+    app_ids: Vec<u64>,
+) -> Result<Vec<crate::steam::local_library::LocalAppName>, String> {
+    library::fetch_missing_app_names(app_ids).await
+}
+
+#[tauri::command]
 pub async fn fetch_game_details(
     app_id: u64,
     country_code: Option<String>,

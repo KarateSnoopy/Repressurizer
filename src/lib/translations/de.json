@@ -2703,5 +2703,15 @@
   "settings.apiKey.help": "Prüfe Schlüssel, Steam-ID und Netzwerkverbindung und versuche es erneut.",
   "settings.integration.sources": "Linux-Kompatibilität, Cover und Spieldauer",
   "settings.integration.keyRemoved": "API-Schlüssel entfernt.",
-  "settings.preview.autostart": "In dieser lokalen Vorschau ist der Autostart deaktiviert."
+  "settings.preview.autostart": "In dieser lokalen Vorschau ist der Autostart deaktiviert.",
+  "filter.userCategories": "Benutzerkategorien",
+  "filter.noUserCategories": "Keine Benutzerkategorien verfügbar.",
+  "statusbar.removeFromAll": "Aus allen entfernen",
+  "context.removeAllFrom": "Alle entfernen aus",
+  "filter.inOtherCategory": "In einer anderen Kategorie",
+  "sort.dateAdded": "Hinzugefügt am",
+  "sort.hint.dateAdded": "zur Bibliothek hinzugefügt",
+  "filter.dateAdded": "Hinzugefügt am",
+  "filter.fromDate": "Von",
+  "filter.toDate": "Bis"
 }

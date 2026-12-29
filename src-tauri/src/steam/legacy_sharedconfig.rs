@@ -12,6 +12,14 @@ pub struct LegacySharedConfigGame {
     pub tags: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalPlaytimeEntry {
+    pub appid: u64,
+    pub playtime_forever: u64,
+    pub rtime_last_played: u64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum VdfValue {
     String(String),
@@ -39,6 +47,76 @@ fn sharedconfig_path(steam_path: &str, steam_id3: &str) -> PathBuf {
         .join("7")
         .join("remote")
         .join("sharedconfig.vdf")
+}
+
+fn localconfig_path(steam_path: &str, steam_id3: &str) -> PathBuf {
+    PathBuf::from(steam_path)
+        .join("userdata")
+        .join(steam_id3)
+        .join("config")
+        .join("localconfig.vdf")
+}
+
+#[tauri::command]
+pub fn load_local_playtime(
+    steam_path: String,
+    steam_id3: String,
+) -> Result<Vec<LocalPlaytimeEntry>, String> {
+    if steam_path.trim().is_empty() || steam_id3.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let path = localconfig_path(&steam_path, &steam_id3);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let data = fs::read_to_string(&path)
+        .map_err(|error| format!("Failed to read localconfig {}: {}", path.display(), error))?;
+    parse_localconfig_playtime(&data)
+}
+
+pub fn parse_localconfig_playtime(data: &str) -> Result<Vec<LocalPlaytimeEntry>, String> {
+    let tokens = tokenize(data)?;
+    let mut pos = 0;
+    let root = parse_root(&tokens, &mut pos)?;
+    let root_value = VdfValue::Object(root);
+    let Ok(apps) = get_object_path_ci(
+        &root_value,
+        &[
+            "UserLocalConfigStore",
+            "Software",
+            "Valve",
+            "Steam",
+            "apps",
+        ],
+    )
+    .or_else(|_| get_object_path_ci(&root_value, &["Software", "Valve", "Steam", "apps"]))
+    else {
+        return Ok(Vec::new());
+    };
+
+    let mut entries = Vec::new();
+    for (key, value) in apps {
+        let Ok(appid) = key.parse::<u64>() else {
+            continue;
+        };
+        let VdfValue::Object(game) = value else {
+            continue;
+        };
+        let playtime_forever = get_string_ci(game, "Playtime")
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        let rtime_last_played = get_string_ci(game, "LastPlayed")
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        if playtime_forever > 0 || rtime_last_played > 0 {
+            entries.push(LocalPlaytimeEntry {
+                appid,
+                playtime_forever,
+                rtime_last_played,
+            });
+        }
+    }
+    Ok(entries)
 }
 
 pub fn parse_sharedconfig(data: &str) -> Result<Vec<LegacySharedConfigGame>, String> {
@@ -119,6 +197,36 @@ fn get_string<'a>(map: &'a BTreeMap<String, VdfValue>, key: &str) -> Option<&'a 
         Some(VdfValue::String(value)) => Some(value),
         _ => None,
     }
+}
+
+fn get_object_path_ci<'a>(
+    value: &'a VdfValue,
+    path: &[&str],
+) -> Result<&'a BTreeMap<String, VdfValue>, String> {
+    let mut current = value;
+    for segment in path {
+        let VdfValue::Object(map) = current else {
+            return Err(format!("Expected object at {}", segment));
+        };
+        current = map
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(segment))
+            .map(|(_, v)| v)
+            .ok_or_else(|| format!("Missing localconfig path segment {}", segment))?;
+    }
+    match current {
+        VdfValue::Object(map) => Ok(map),
+        VdfValue::String(_) => Err("Expected localconfig apps object".to_string()),
+    }
+}
+
+fn get_string_ci<'a>(map: &'a BTreeMap<String, VdfValue>, key: &str) -> Option<&'a str> {
+    map.iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(key))
+        .and_then(|(_, v)| match v {
+            VdfValue::String(value) => Some(value.as_str()),
+            _ => None,
+        })
 }
 
 fn parse_root(tokens: &[String], pos: &mut usize) -> Result<BTreeMap<String, VdfValue>, String> {
@@ -302,6 +410,61 @@ mod tests {
         assert!(!games[1].hidden);
         assert_eq!(games[1].last_played, 1_701_000_000);
         assert_eq!(games[1].tags, vec!["Puzzle", "Co-op"]);
+
+        fs::remove_dir_all(steam_path).unwrap();
+    }
+
+    #[test]
+    fn loads_localconfig_playtime_from_steam_directory_fixture() {
+        let steam_path = temp_steam_dir("localconfig");
+        let steam_id3 = "12345";
+        let config_dir = steam_path.join("userdata").join(steam_id3).join("config");
+        fs::create_dir_all(&config_dir).unwrap();
+        fs::write(
+            config_dir.join("localconfig.vdf"),
+            r#"
+            "UserLocalConfigStore"
+            {
+              "Software"
+              {
+                "Valve"
+                {
+                  "Steam"
+                  {
+                    "apps"
+                    {
+                      "3135530"
+                      {
+                        "LastPlayed" "1735400000"
+                        "Playtime" "2520"
+                      }
+                      "400"
+                      {
+                        "Playtime" "0"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            "#,
+        )
+        .unwrap();
+
+        let entries = load_local_playtime(
+            steam_path.to_string_lossy().to_string(),
+            steam_id3.to_string(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            entries,
+            vec![LocalPlaytimeEntry {
+                appid: 3135530,
+                playtime_forever: 2520,
+                rtime_last_played: 1_735_400_000,
+            }]
+        );
 
         fs::remove_dir_all(steam_path).unwrap();
     }

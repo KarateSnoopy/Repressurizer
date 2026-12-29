@@ -2703,5 +2703,15 @@
   "settings.apiKey.help": "请检查密钥、Steam ID 和网络连接后重试。",
   "settings.integration.sources": "Linux 兼容性、封面和游戏时长",
   "settings.integration.keyRemoved": "已移除 API 密钥。",
-  "settings.preview.autostart": "此本地预览版已禁用登录时自动启动。"
+  "settings.preview.autostart": "此本地预览版已禁用登录时自动启动。",
+  "filter.userCategories": "用户分类",
+  "filter.noUserCategories": "没有可用的用户分类。",
+  "statusbar.removeFromAll": "从全部移除",
+  "context.removeAllFrom": "全部移出",
+  "filter.inOtherCategory": "在其他分类中",
+  "sort.dateAdded": "添加日期",
+  "sort.hint.dateAdded": "添加到库的时间",
+  "filter.dateAdded": "添加日期",
+  "filter.fromDate": "从",
+  "filter.toDate": "至"
 }

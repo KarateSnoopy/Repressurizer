@@ -11,6 +11,7 @@ export function captureSearch(criteria: LibraryCriteria, collections: SteamColle
   const category = criteria.category === "shelves" || criteria.category === "all" ? null : criteria.category;
   const keys = new Set(criteria.advanced ? advancedKeys(criteria.advanced) : []);
   if (category) keys.add(category);
+  for (const key of criteria.filters.categoryFilter ?? []) keys.add(key);
   const categoryNames = Object.fromEntries(
     collections.filter((c) => keys.has(c.key)).map((c) => [c.key, c.name]),
   );
@@ -78,6 +79,11 @@ export function searchConditions(search: SavedSearch, it: boolean): Condition[] 
   if (f.statuses.length) filter(f.statuses.map((s) => statuses[s]).join(or), { statuses: [] });
   if (f.platforms.length) filter(f.platforms.map((p) => platforms[p]).join(or), { platforms: [] });
   for (const tag of f.tagFilter) filter("Tag · " + tag, { tagFilter: f.tagFilter.filter((t) => t !== tag) });
+  for (const key of f.categoryFilter ?? []) {
+    filter(tr("Categoria", "Category") + " · " + categoryName(key), {
+      categoryFilter: f.categoryFilter.filter((k) => k !== key),
+    });
+  }
 
   function range(
     title: string,
@@ -110,6 +116,15 @@ export function searchConditions(search: SavedSearch, it: boolean): Condition[] 
     minReleaseYear: null,
     maxReleaseYear: null,
   });
+  if (f.minDateAdded || f.maxDateAdded) {
+    const text =
+      f.minDateAdded && f.maxDateAdded
+        ? `${f.minDateAdded}–${f.maxDateAdded}`
+        : f.minDateAdded
+          ? `≥ ${f.minDateAdded}`
+          : `≤ ${f.maxDateAdded}`;
+    filter(tr("Data aggiunta", "Date Added") + " " + text, { minDateAdded: null, maxDateAdded: null });
+  }
   range("Metacritic", f.minMetacritic, f.maxMetacritic, { minMetacritic: null, maxMetacritic: null });
   range(
     tr("Obiettivi", "Achievements"),
@@ -127,6 +142,8 @@ export function searchConditions(search: SavedSearch, it: boolean): Condition[] 
     filter(tr("Probabilmente rimossi dallo store", "Likely delisted"), { onlyDelisted: false });
   if (f.onlyCollectionOnly)
     filter(tr("Solo raccolta locale", "Local collection only"), { onlyCollectionOnly: false });
+  if (f.onlyInOtherCategory)
+    filter(tr("In un'altra categoria", "In another category"), { onlyInOtherCategory: false });
   if (search.missingPreset != null)
     add(tr("Preset non disponibile", "Preset unavailable"), { missingPreset: undefined });
   if (advanced) {

@@ -2703,5 +2703,15 @@
   "settings.apiKey.help": "Anahtarı, Steam kimliğini ve bağlantıyı kontrol edip tekrar deneyin.",
   "settings.integration.sources": "Linux uyumluluğu, kapaklar ve oyun süresi",
   "settings.integration.keyRemoved": "API anahtarı kaldırıldı.",
-  "settings.preview.autostart": "Bu yerel önizlemede otomatik başlatma devre dışı."
+  "settings.preview.autostart": "Bu yerel önizlemede otomatik başlatma devre dışı.",
+  "filter.userCategories": "Kullanıcı kategorileri",
+  "filter.noUserCategories": "Kullanılabilir kullanıcı kategorisi yok.",
+  "statusbar.removeFromAll": "Tümünden kaldır",
+  "context.removeAllFrom": "Tümünü şuradan kaldır",
+  "filter.inOtherCategory": "Başka bir kategoride",
+  "sort.dateAdded": "Eklenme tarihi",
+  "sort.hint.dateAdded": "kütüphaneye eklenme",
+  "filter.dateAdded": "Eklenme tarihi",
+  "filter.fromDate": "Başlangıç",
+  "filter.toDate": "Bitiş"
 }

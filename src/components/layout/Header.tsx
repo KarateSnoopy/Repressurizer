@@ -142,6 +142,7 @@ const SORT_OPTIONS: { value: SortBy; labelKey: TranslationKey; icon: React.React
   { value: "hltb",         labelKey: "sort.hltb",          icon: <Hourglass size={12} />, hintKey: "sort.hint.hltb" },
   { value: "achievements", labelKey: "sort.achievements",  icon: <Trophy size={12} />, hintKey: "sort.hint.achievements" },
   { value: "releaseDate",  labelKey: "sort.releaseDate",   icon: <CalendarBlank size={12} />, hintKey: "sort.hint.releaseDate" },
+  { value: "dateAdded",    labelKey: "sort.dateAdded",     icon: <CalendarBlank size={12} />, hintKey: "sort.hint.dateAdded" },
   { value: "price",        labelKey: "sort.price",         icon: <CurrencyDollar size={12} />, hintKey: "sort.hint.price" },
   { value: "userRating",   labelKey: "sort.userRating",    icon: <GameController size={12} />, hintKey: "sort.hint.userRating" },
   { value: "status",       labelKey: "sort.status",        icon: <Tag size={12} /> },

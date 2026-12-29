@@ -165,6 +165,7 @@ export async function loadLegacySharedConfig(
 export interface LocalLicenseApp {
   appid: number;
   packageId: number;
+  timeCreated?: number;
 }
 
 export async function loadLocalLicenseLibrary(
@@ -172,6 +173,35 @@ export async function loadLocalLicenseLibrary(
   steamId3: string
 ): Promise<LocalLicenseApp[]> {
   return invoke<LocalLicenseApp[]>("load_local_license_library", { steamPath, steamId3 });
+}
+
+export interface LocalPlaytimeEntry {
+  appid: number;
+  playtimeForever: number;
+  rtimeLastPlayed: number;
+}
+
+export async function loadLocalPlaytime(
+  steamPath: string,
+  steamId3: string
+): Promise<LocalPlaytimeEntry[]> {
+  return invoke<LocalPlaytimeEntry[]>("load_local_playtime", { steamPath, steamId3 });
+}
+
+export interface LocalAppName {
+  appid: number;
+  name: string;
+}
+
+export async function loadLocalAppNames(
+  steamPath: string,
+  appIds: number[]
+): Promise<LocalAppName[]> {
+  return invoke<LocalAppName[]>("load_local_app_names", { steamPath, appIds });
+}
+
+export async function fetchMissingAppNames(appIds: number[]): Promise<LocalAppName[]> {
+  return invoke<LocalAppName[]>("fetch_missing_app_names", { appIds });
 }
 
 export async function loadInstalledLibrary(steamPath: string): Promise<number[]> {

@@ -6,14 +6,26 @@ use std::time::{Duration, Instant};
 
 const PACKAGEINFO_MAGIC_27: u32 = 0x06_56_55_27;
 const PACKAGEINFO_MAGIC_28: u32 = 0x06_56_55_28;
+const APPINFO_MAGIC_27: u32 = 0x07_56_44_27;
+const APPINFO_MAGIC_28: u32 = 0x07_56_44_28;
+const APPINFO_MAGIC_29: u32 = 0x07_56_44_29;
+const APPINFO_MAGIC_42: u32 = 0x07_56_44_2a;
 const MAX_STORAGE_SCAN_ENTRIES: usize = 250_000;
 const MAX_STORAGE_SCAN_DURATION: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAppName {
+    pub appid: u64,
+    pub name: String,
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalLicenseApp {
     pub appid: u64,
     pub package_id: u32,
+    pub time_created: u64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -86,7 +98,7 @@ pub fn load_local_license_library(
         ));
     }
 
-    let licenses = parse_licensecache(
+    let licenses = parse_licensecache_entries(
         &fs::read(&license_path).map_err(|error| {
             format!(
                 "Failed to read licensecache {}: {}",
@@ -105,7 +117,7 @@ pub fn load_local_license_library(
     })?)?;
 
     let mut apps = BTreeSet::new();
-    for package_id in licenses {
+    for (package_id, time_created) in licenses {
         if package_id == 0 {
             continue;
         }
@@ -114,6 +126,7 @@ pub fn load_local_license_library(
                 apps.insert(LocalLicenseApp {
                     appid: u64::from(*appid),
                     package_id,
+                    time_created,
                 });
             }
         }
@@ -491,6 +504,16 @@ fn appid_from_manifest_name(path: &Path) -> Option<u64> {
 }
 
 pub fn parse_licensecache(data: &[u8], account_id: i32) -> Result<Vec<u32>, String> {
+    Ok(parse_licensecache_entries(data, account_id)?
+        .into_iter()
+        .map(|(package_id, _)| package_id)
+        .collect())
+}
+
+pub fn parse_licensecache_entries(
+    data: &[u8],
+    account_id: i32,
+) -> Result<Vec<(u32, u64)>, String> {
     if data.len() <= 4 {
         return Ok(Vec::new());
     }
@@ -506,7 +529,7 @@ fn decrypt_licensecache(account_id: i32, data: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-fn parse_license_list_protobuf(data: &[u8]) -> Result<Vec<u32>, String> {
+fn parse_license_list_protobuf(data: &[u8]) -> Result<Vec<(u32, u64)>, String> {
     let mut pos = 0usize;
     let mut packages = Vec::new();
     while pos < data.len() {
@@ -521,8 +544,8 @@ fn parse_license_list_protobuf(data: &[u8]) -> Result<Vec<u32>, String> {
             let message = data
                 .get(pos..end)
                 .ok_or("licensecache protobuf license message truncated".to_string())?;
-            if let Some(package_id) = parse_license_package_id(message)? {
-                packages.push(package_id);
+            if let Some(entry) = parse_license_entry(message)? {
+                packages.push(entry);
             }
             pos = end;
         } else {
@@ -532,18 +555,29 @@ fn parse_license_list_protobuf(data: &[u8]) -> Result<Vec<u32>, String> {
     Ok(packages)
 }
 
-fn parse_license_package_id(data: &[u8]) -> Result<Option<u32>, String> {
+fn parse_license_entry(data: &[u8]) -> Result<Option<(u32, u64)>, String> {
     let mut pos = 0usize;
+    let mut package_id = None;
+    let mut time_created = 0u64;
     while pos < data.len() {
         let key = read_varint(data, &mut pos)?;
         let field = key >> 3;
         let wire_type = key & 0x07;
         if field == 1 && wire_type == 0 {
-            return Ok(Some(read_varint(data, &mut pos)? as u32));
+            package_id = Some(read_varint(data, &mut pos)? as u32);
+        } else if field == 2 && wire_type == 5 {
+            let bytes = data
+                .get(pos..pos + 4)
+                .ok_or("licensecache time_created truncated".to_string())?;
+            pos += 4;
+            time_created = u64::from(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+        } else if field == 2 && wire_type == 0 {
+            time_created = read_varint(data, &mut pos)?;
+        } else {
+            skip_protobuf_field(data, &mut pos, wire_type)?;
         }
-        skip_protobuf_field(data, &mut pos, wire_type)?;
     }
-    Ok(None)
+    Ok(package_id.map(|id| (id, time_created)))
 }
 
 fn read_varint(data: &[u8], pos: &mut usize) -> Result<u64, String> {
@@ -594,6 +628,261 @@ fn skip_protobuf_field(data: &[u8], pos: &mut usize, wire_type: u64) -> Result<(
     Ok(())
 }
 
+#[tauri::command]
+pub fn load_local_app_names(
+    steam_path: String,
+    app_ids: Vec<u64>,
+) -> Result<Vec<LocalAppName>, String> {
+    if steam_path.trim().is_empty() || app_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut remaining: BTreeSet<u64> = app_ids.into_iter().filter(|&id| id > 0).collect();
+    if remaining.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let steam_root = PathBuf::from(&steam_path);
+    let mut resolved = BTreeMap::<u64, String>::new();
+
+    // 1. Check installed appmanifest_<appid>.acf files across all library folders
+    for library_root in steam_library_roots(&steam_root) {
+        let dir = library_root.join("steamapps");
+        let candidates: Vec<u64> = remaining.iter().copied().collect();
+        for appid in candidates {
+            let manifest_path = dir.join(format!("appmanifest_{appid}.acf"));
+            if let Ok(content) = fs::read_to_string(&manifest_path) {
+                if let Some(name) = vdf_string_value(&content, "name") {
+                    let trimmed = name.trim();
+                    if !trimmed.is_empty() {
+                        resolved.insert(appid, trimmed.to_string());
+                        remaining.remove(&appid);
+                    }
+                }
+            }
+        }
+        if remaining.is_empty() {
+            break;
+        }
+    }
+
+    // 2. Fallback to sharded appcache/appinfo/appinfo_*.vdf or legacy appcache/appinfo.vdf
+    if !remaining.is_empty() {
+        let sharded_dir = steam_root.join("appcache").join("appinfo");
+        if sharded_dir.is_dir() {
+            if let Ok(entries) = fs::read_dir(&sharded_dir) {
+                for entry in entries.flatten() {
+                    if remaining.is_empty() {
+                        break;
+                    }
+                    let path = entry.path();
+                    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                        continue;
+                    };
+                    if !name.starts_with("appinfo_") || !name.ends_with(".vdf") {
+                        continue;
+                    }
+                    if let Ok(data) = fs::read(&path) {
+                        if let Ok(names) = parse_sharded_appinfo_names(&data, &remaining) {
+                            for (appid, resolved_name) in names {
+                                resolved.insert(appid, resolved_name);
+                                remaining.remove(&appid);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !remaining.is_empty() {
+        let appinfo_path = steam_root.join("appcache").join("appinfo.vdf");
+        if appinfo_path.exists() {
+            if let Ok(data) = fs::read(&appinfo_path) {
+                if let Ok(names) = parse_appinfo_names(&data, &remaining) {
+                    for (appid, name) in names {
+                        resolved.insert(appid, name);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(resolved
+        .into_iter()
+        .map(|(appid, name)| LocalAppName { appid, name })
+        .collect())
+}
+
+pub fn parse_sharded_appinfo_names(
+    data: &[u8],
+    wanted: &BTreeSet<u64>,
+) -> Result<BTreeMap<u64, String>, String> {
+    if wanted.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut reader = BinaryReader { data, pos: 0 };
+    let magic = reader.read_u32()?;
+    if magic != APPINFO_MAGIC_42 {
+        return Err("sharded appinfo.vdf has an unsupported magic header".to_string());
+    }
+    let _universe = reader.read_u32()?;
+    let _bucket = reader.read_u32()?;
+    let _bucket_count = reader.read_u32()?;
+    let dir_start = reader.read_u32()? as usize;
+    let dir_size = reader.read_u32()? as usize;
+    let str_count = reader.read_u32()? as usize;
+    let str_size = reader.read_u32()? as usize;
+
+    let str_start = dir_start
+        .checked_add(dir_size)
+        .and_then(|v| v.checked_add(4))
+        .ok_or("sharded appinfo.vdf directory overflow".to_string())?;
+    let data_start = str_start
+        .checked_add(str_size)
+        .ok_or("sharded appinfo.vdf string table overflow".to_string())?;
+    if data_start > data.len() {
+        return Err("sharded appinfo.vdf header extends past EOF".to_string());
+    }
+
+    let mut string_table: Option<Vec<String>> = None;
+
+    let mut names = BTreeMap::new();
+    let dir_end = dir_start + dir_size;
+    let mut off = dir_start;
+    while off + 80 <= dir_end {
+        let mut entry_reader = BinaryReader { data, pos: off + 4 };
+        let appid = u64::from(entry_reader.read_u32()?);
+        let rel_offset = entry_reader.read_u32()? as usize;
+        let entry_size = entry_reader.read_u32()? as usize;
+        off += 80;
+
+        if !wanted.contains(&appid) || entry_size <= 20 {
+            continue;
+        }
+        let abs_offset = data_start.saturating_add(rel_offset);
+        let abs_end = abs_offset.saturating_add(entry_size);
+        if abs_end > data.len() {
+            continue;
+        }
+        let table = match string_table {
+            Some(ref table) => table,
+            None => {
+                let mut parsed = Vec::with_capacity(str_count.min(200_000));
+                let mut str_reader = BinaryReader {
+                    data: &data[..data_start],
+                    pos: str_start,
+                };
+                while str_reader.pos < data_start && parsed.len() < str_count {
+                    parsed.push(str_reader.read_cstring()?);
+                }
+                string_table.insert(parsed)
+            }
+        };
+        let mut kv_reader = BinaryReader {
+            data: &data[..abs_end],
+            pos: abs_offset + 20, // skip binary_sha1(20)
+        };
+        if let Ok(root) = kv_reader.read_appinfo_kv(table) {
+            if let Some(name) = extract_appinfo_name(&root) {
+                names.insert(appid, name);
+            }
+        }
+        if names.len() == wanted.len() {
+            break;
+        }
+    }
+
+    Ok(names)
+}
+
+pub fn parse_appinfo_names(
+    data: &[u8],
+    wanted: &BTreeSet<u64>,
+) -> Result<BTreeMap<u64, String>, String> {
+    if wanted.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut reader = BinaryReader { data, pos: 0 };
+    let magic = reader.read_u32()?;
+    if magic != APPINFO_MAGIC_27 && magic != APPINFO_MAGIC_28 && magic != APPINFO_MAGIC_29 {
+        return Err("appinfo.vdf has an unsupported magic header".to_string());
+    }
+    let _universe = reader.read_u32()?;
+    let string_table = if magic == APPINFO_MAGIC_29 {
+        let offset = reader.read_u64()? as usize;
+        read_appinfo_string_table(data, offset)?
+    } else {
+        Vec::new()
+    };
+
+    let mut names = BTreeMap::new();
+    loop {
+        let appid = reader.read_u32()?;
+        if appid == 0 {
+            break;
+        }
+        let size = reader.read_u32()? as usize;
+        let entry_end = reader
+            .pos
+            .checked_add(size)
+            .ok_or("appinfo.vdf entry size overflow".to_string())?;
+        if entry_end > data.len() {
+            return Err("Unexpected end of appinfo.vdf entry".to_string());
+        }
+
+        let appid_u64 = u64::from(appid);
+        if !wanted.contains(&appid_u64) {
+            reader.pos = entry_end;
+            continue;
+        }
+
+        // Skip info_state(4), last_updated(4), pics_token(8), sha1(20), change_number(4)
+        reader.read_exact(40)?;
+        if magic >= APPINFO_MAGIC_28 {
+            // Skip binary_sha1(20)
+            reader.read_exact(20)?;
+        }
+
+        if let Ok(root) = reader.read_appinfo_kv(&string_table) {
+            if let Some(name) = extract_appinfo_name(&root) {
+                names.insert(appid_u64, name);
+            }
+        }
+        reader.pos = entry_end;
+        if names.len() == wanted.len() {
+            break;
+        }
+    }
+
+    Ok(names)
+}
+
+fn read_appinfo_string_table(data: &[u8], offset: usize) -> Result<Vec<String>, String> {
+    let mut reader = BinaryReader { data, pos: offset };
+    let count = reader.read_u32()? as usize;
+    let mut table = Vec::with_capacity(count.min(200_000));
+    for _ in 0..count {
+        table.push(reader.read_cstring()?);
+    }
+    Ok(table)
+}
+
+fn extract_appinfo_name(root: &BTreeMap<String, BinaryKvValue>) -> Option<String> {
+    let appinfo = match root.get("appinfo") {
+        Some(BinaryKvValue::Object(obj)) => obj,
+        _ => root,
+    };
+    let Some(BinaryKvValue::Object(common)) = appinfo.get("common") else {
+        return None;
+    };
+    match common.get("name") {
+        Some(BinaryKvValue::String(name)) if !name.trim().is_empty() => {
+            Some(name.trim().to_string())
+        }
+        _ => None,
+    }
+}
+
 pub fn parse_packageinfo(data: &[u8]) -> Result<BTreeMap<u32, Vec<u32>>, String> {
     let mut reader = BinaryReader { data, pos: 0 };
     let magic = reader.read_u32()?;
@@ -615,10 +904,20 @@ pub fn parse_packageinfo(data: &[u8]) -> Result<BTreeMap<u32, Vec<u32>>, String>
         }
 
         let entries = reader.read_kv_entries()?;
-        let package_id = object_i32(&entries, "packageid")
+        let package_obj = if entries.contains_key("appids") || entries.contains_key("packageid") {
+            &entries
+        } else if let Some(BinaryKvValue::Object(nested)) = entries
+            .get(&header_package_id.to_string())
+            .or_else(|| entries.values().next())
+        {
+            nested
+        } else {
+            &entries
+        };
+        let package_id = object_i32(package_obj, "packageid")
             .map(|value| value as u32)
             .unwrap_or(header_package_id);
-        let appids = object_appids(&entries, "appids");
+        let appids = object_appids(package_obj, "appids");
         packages.insert(package_id, appids);
     }
 
@@ -728,6 +1027,33 @@ impl BinaryReader<'_> {
             object.insert(key, value);
         }
     }
+
+    fn read_appinfo_kv(&mut self, string_table: &[String]) -> Result<BTreeMap<String, BinaryKvValue>, String> {
+        let mut object = BTreeMap::new();
+        loop {
+            let value_type = self.read_u8()?;
+            if value_type == 8 {
+                return Ok(object);
+            }
+            let key = if string_table.is_empty() {
+                self.read_cstring()?
+            } else {
+                let idx = self.read_u32()? as usize;
+                string_table
+                    .get(idx)
+                    .cloned()
+                    .ok_or_else(|| format!("Invalid appinfo.vdf string table index: {idx}"))?
+            };
+            let value = match value_type {
+                0 => BinaryKvValue::Object(self.read_appinfo_kv(string_table)?),
+                1 => BinaryKvValue::String(self.read_cstring()?),
+                2 | 3 | 4 | 6 => BinaryKvValue::I32(self.read_i32()?),
+                7 | 10 => BinaryKvValue::U64(self.read_u64()?),
+                other => return Err(format!("Unsupported appinfo.vdf KV type: {other}")),
+            };
+            object.insert(key, value);
+        }
+    }
 }
 
 struct SteamRandomStream {
@@ -761,7 +1087,7 @@ impl SteamRandomStream {
 
         if self.idum <= 0 || self.iy == 0 {
             self.idum = if -self.idum < 1 { 1 } else { -self.idum };
-            for j in (0..(NTAB + 7)).rev() {
+            for j in (0..=(NTAB + 7)).rev() {
                 let k = self.idum / IQ;
                 self.idum = IA * (self.idum - k * IQ) - IR * k;
                 if self.idum < 0 {
@@ -834,6 +1160,29 @@ mod tests {
     }
 
     #[test]
+    fn parses_wrapped_packageinfo_appids() {
+        let mut data = Vec::new();
+        data.extend_from_slice(&PACKAGEINFO_MAGIC_28.to_le_bytes());
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&42u32.to_le_bytes());
+        data.extend_from_slice(&[0u8; 20]);
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&0u64.to_le_bytes()); // v28 token
+        start_object(&mut data, "42");
+        write_i32(&mut data, "packageid", 42);
+        start_object(&mut data, "appids");
+        write_i32(&mut data, "0", 10);
+        write_i32(&mut data, "1", 20);
+        end_object(&mut data);
+        end_object(&mut data);
+        end_object(&mut data);
+        data.extend_from_slice(&0xffff_ffffu32.to_le_bytes());
+
+        let packages = parse_packageinfo(&data).unwrap();
+        assert_eq!(packages.get(&42).cloned().unwrap(), vec![10, 20]);
+    }
+
+    #[test]
     fn loads_local_license_library_from_steam_directory_fixture() {
         let steam_id3 = "12345";
         let steam_path = temp_steam_dir("local-license");
@@ -865,10 +1214,12 @@ mod tests {
                 LocalLicenseApp {
                     appid: 10,
                     package_id: 42,
+                    time_created: 1_700_000_000,
                 },
                 LocalLicenseApp {
                     appid: 20,
                     package_id: 42,
+                    time_created: 1_700_000_000,
                 },
             ]
         );
@@ -1024,6 +1375,8 @@ mod tests {
     fn write_license(data: &mut Vec<u8>, package_id: u32) {
         let mut license = Vec::new();
         write_varint_field(&mut license, 1, package_id as u64);
+        license.push((2 << 3) | 5);
+        license.extend_from_slice(&1_700_000_000u32.to_le_bytes());
         data.push((2 << 3) | 2);
         write_varint(data, license.len() as u64);
         data.extend_from_slice(&license);
@@ -1087,5 +1440,145 @@ mod tests {
             "repressurizer-{name}-{}-{unique}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn loads_local_app_names_from_manifests_and_appinfo_v29() {
+        let steam_path = temp_steam_dir("local-app-names");
+        let steamapps = steam_path.join("steamapps");
+        let appcache = steam_path.join("appcache");
+        fs::create_dir_all(&steamapps).unwrap();
+        fs::create_dir_all(&appcache).unwrap();
+
+        fs::write(
+            steamapps.join("appmanifest_42.acf"),
+            "\"AppState\"\n{\n  \"appid\" \"42\"\n  \"name\" \"Installed From Manifest\"\n}\n",
+        )
+        .unwrap();
+
+        // Build an appinfo.vdf v29 fixture with string table for appid 1368430
+        let mut entry_kv = Vec::new();
+        entry_kv.push(0); // Object: common (string table index 0)
+        entry_kv.extend_from_slice(&0u32.to_le_bytes());
+        entry_kv.push(1); // String: name (string table index 1)
+        entry_kv.extend_from_slice(&1u32.to_le_bytes());
+        entry_kv.extend_from_slice(b"From AppInfo Cache\0");
+        entry_kv.push(8); // end common
+        entry_kv.push(8); // end root
+
+        let mut appinfo = Vec::new();
+        appinfo.extend_from_slice(&APPINFO_MAGIC_29.to_le_bytes());
+        appinfo.extend_from_slice(&1u32.to_le_bytes()); // universe
+        let header_offset_pos = appinfo.len();
+        appinfo.extend_from_slice(&0u64.to_le_bytes()); // placeholder string_table_offset
+
+        let entry_size = (40 + 20 + entry_kv.len()) as u32;
+        appinfo.extend_from_slice(&1368430u32.to_le_bytes());
+        appinfo.extend_from_slice(&entry_size.to_le_bytes());
+        appinfo.extend_from_slice(&[0u8; 40]); // info_state..change_number
+        appinfo.extend_from_slice(&[0u8; 20]); // binary_sha1
+        appinfo.extend_from_slice(&entry_kv);
+        appinfo.extend_from_slice(&0u32.to_le_bytes()); // end of entries
+
+        let string_table_offset = appinfo.len() as u64;
+        appinfo[header_offset_pos..header_offset_pos + 8]
+            .copy_from_slice(&string_table_offset.to_le_bytes());
+        appinfo.extend_from_slice(&2u32.to_le_bytes()); // 2 strings
+        appinfo.extend_from_slice(b"common\0name\0");
+
+        fs::write(appcache.join("appinfo.vdf"), &appinfo).unwrap();
+
+        let resolved = load_local_app_names(
+            steam_path.to_string_lossy().to_string(),
+            vec![42, 1368430, 999999],
+        )
+        .unwrap();
+
+        assert_eq!(
+            resolved,
+            vec![
+                LocalAppName {
+                    appid: 42,
+                    name: "Installed From Manifest".to_string(),
+                },
+                LocalAppName {
+                    appid: 1368430,
+                    name: "From AppInfo Cache".to_string(),
+                },
+            ]
+        );
+
+        fs::remove_dir_all(steam_path).unwrap();
+    }
+
+    #[test]
+    fn loads_local_app_names_from_sharded_appinfo_v42() {
+        let steam_path = temp_steam_dir("sharded-appinfo");
+        let sharded_dir = steam_path.join("appcache").join("appinfo");
+        fs::create_dir_all(&sharded_dir).unwrap();
+
+        let appid = 1368430u32;
+        let bucket = 0xdau8;
+        let strings = b"appinfo\0common\0name\0";
+
+        let mut entry = Vec::new();
+        entry.extend_from_slice(&[0u8; 20]); // binary_sha1
+        entry.push(0); // Object: appinfo (0)
+        entry.extend_from_slice(&0u32.to_le_bytes());
+        entry.push(0); // Object: common (1)
+        entry.extend_from_slice(&1u32.to_le_bytes());
+        entry.push(1); // String: name (2)
+        entry.extend_from_slice(&2u32.to_le_bytes());
+        entry.extend_from_slice(b"Streets Of Kamurocho\0");
+        entry.push(8);
+        entry.push(8);
+        entry.push(8);
+
+        let dir_start = 40u32;
+        let dir_size = 80u32;
+        let str_count = 3u32;
+        let str_size = strings.len() as u32;
+        let data_size = entry.len() as u32;
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&APPINFO_MAGIC_42.to_le_bytes());
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&u32::from(bucket).to_le_bytes());
+        buf.extend_from_slice(&256u32.to_le_bytes());
+        buf.extend_from_slice(&dir_start.to_le_bytes());
+        buf.extend_from_slice(&dir_size.to_le_bytes());
+        buf.extend_from_slice(&str_count.to_le_bytes());
+        buf.extend_from_slice(&str_size.to_le_bytes());
+        buf.extend_from_slice(&data_size.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes()); // pad to 40 bytes
+
+        // 80-byte directory entry
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&appid.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes()); // rel_offset
+        buf.extend_from_slice(&data_size.to_le_bytes());
+        buf.extend_from_slice(&[0u8; 64]);
+
+        buf.extend_from_slice(&0u32.to_le_bytes()); // 4-byte gap before string table
+        buf.extend_from_slice(strings);
+        buf.extend_from_slice(&entry);
+
+        fs::write(sharded_dir.join(format!("appinfo_{bucket:02x}.vdf")), &buf).unwrap();
+
+        let resolved = load_local_app_names(
+            steam_path.to_string_lossy().to_string(),
+            vec![u64::from(appid)],
+        )
+        .unwrap();
+
+        assert_eq!(
+            resolved,
+            vec![LocalAppName {
+                appid: u64::from(appid),
+                name: "Streets Of Kamurocho".to_string(),
+            }]
+        );
+
+        fs::remove_dir_all(steam_path).unwrap();
     }
 }

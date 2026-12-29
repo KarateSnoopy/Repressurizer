@@ -2703,5 +2703,15 @@
   "settings.apiKey.help": "Sprawdź klucz, identyfikator Steam i połączenie, a następnie spróbuj ponownie.",
   "settings.integration.sources": "Zgodność z Linuksem, okładki i długość gier",
   "settings.integration.keyRemoved": "Usunięto klucz API.",
-  "settings.preview.autostart": "W tej lokalnej wersji testowej automatyczne uruchamianie jest wyłączone."
+  "settings.preview.autostart": "W tej lokalnej wersji testowej automatyczne uruchamianie jest wyłączone.",
+  "filter.userCategories": "Kategorie użytkownika",
+  "filter.noUserCategories": "Brak dostępnych kategorii użytkownika.",
+  "statusbar.removeFromAll": "Usuń ze wszystkich",
+  "context.removeAllFrom": "Usuń wszystko z",
+  "filter.inOtherCategory": "W innej kategorii",
+  "sort.dateAdded": "Data dodania",
+  "sort.hint.dateAdded": "dodano do biblioteki",
+  "filter.dateAdded": "Data dodania",
+  "filter.fromDate": "Od",
+  "filter.toDate": "Do"
 }

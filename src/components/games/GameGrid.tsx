@@ -1,7 +1,7 @@
 import { memo, useDeferredValue } from "react";
 import { categoriesForGame } from "../../lib/collectionIndex";
 import { useVirtualLibrary } from "./useVirtualLibrary";
-import { lazy, Suspense, useMemo, useState, useCallback, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useGameStore, type SortBy } from "../../stores/gameStore";
 import { useDiaryStore } from "../../stores/diaryStore";
 import { createLibraryFilter } from "./libraryFilter";
@@ -73,6 +73,7 @@ export function GameGrid() {
   const viewMode = useGameStore((s) => s.viewMode);
   const clearSelection = useGameStore((s) => s.clearSelection);
   const rangeSelectGames = useGameStore((s) => s.rangeSelectGames);
+  const setSelectedGameIds = useGameStore((s) => s.setSelectedGameIds);
   const filters = useGameStore((s) => s.filters);
   const installedAppIds = useGameStore((s) => s.installedAppIds);
   const installedLibraryReady = useGameStore((s) => s.installedLibraryReady);
@@ -83,6 +84,7 @@ export function GameGrid() {
   const details = useGameStore((s) => s.details);
   const reviews = useReviewStore((s) => s.reviews);
   const steamRatings = useSteamRatingsStore((s) => s.ratings);
+  const dateAddedMap = useGameStore((s) => s.dateAddedMap);
   const protonDbSummaries = useProtonDbStore((s) => s.summaries);
   const familyApps = useFamilyStore((s) => s.apps);
   const hideCollectionOnlyGames = useSettingsStore((s) => s.hideCollectionOnlyGames);
@@ -139,7 +141,7 @@ export function GameGrid() {
     const { inScope, accepts, match } = createLibraryFilter({
       collections, details, statuses, tags: allGameTags, reviews, diaryEntries, removedFromDiary,
       hltbData, achievements: achievementSummaries, familyApps, duplicateAppIds, delistedAppIds,
-      protonDb: protonDbSummaries, installedAppIds: installedLibraryReady ? installedAppIdSet : undefined,
+      protonDb: protonDbSummaries, dateAddedMap, installedAppIds: installedLibraryReady ? installedAppIdSet : undefined,
     }, {
       category: activeCategory, filters, advanced: activeAdvancedFilter, hideCollectionOnlyGames, hltbTimeMode,
       missingPreset: activeAdvancedFilter ? undefined : activeAdvancedFilterId ?? undefined,
@@ -205,6 +207,9 @@ export function GameGrid() {
         case "releaseDate":
           cmp = releaseKeys!.get(a.appid)! - releaseKeys!.get(b.appid)!;
           break;
+        case "dateAdded":
+          cmp = (dateAddedMap[a.appid] ?? -1) - (dateAddedMap[b.appid] ?? -1);
+          break;
         case "price":
           cmp = priceKeys!.get(a.appid)! - priceKeys!.get(b.appid)!;
           break;
@@ -222,9 +227,38 @@ export function GameGrid() {
     });
 
     return gameList;
-  }, [games, activeCategory, collections, familyApps, searchFilter, diaryEntries, removedFromDiary, sortBy, sortAsc, filters, activeAdvancedFilter, activeAdvancedFilterId, statuses, allGameTags, hltbData, hltbTimeMode, achievementSummaries, details, reviews, steamRatings, protonDbSummaries, hideCollectionOnlyGames, currency, storeCountryCode, duplicateAppIds, delistedAppIds, installedLibraryReady, installedAppIdSet]);
+  }, [games, activeCategory, collections, familyApps, searchFilter, diaryEntries, removedFromDiary, sortBy, sortAsc, filters, activeAdvancedFilter, activeAdvancedFilterId, statuses, allGameTags, hltbData, hltbTimeMode, achievementSummaries, details, reviews, steamRatings, dateAddedMap, protonDbSummaries, hideCollectionOnlyGames, currency, storeCountryCode, duplicateAppIds, delistedAppIds, installedLibraryReady, installedAppIdSet]);
 
   const orderedIds = useMemo(() => filteredGames.map((g) => g.appid), [filteredGames]);
+  const setFilteredGameCount = useGameStore((s) => s.setFilteredGameCount);
+
+  useEffect(() => {
+    setFilteredGameCount(filteredGames.length);
+    return () => setFilteredGameCount(null);
+  }, [filteredGames.length, setFilteredGameCount]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "a") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) return;
+      if (orderedIds.length === 0) return;
+      e.preventDefault();
+      setSelectedGameIds(orderedIds);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [orderedIds, setSelectedGameIds]);
 
   const handleSelectionClick = useCallback((appId: number, shift: boolean) => {
     const last = lastClickedId.current;
@@ -345,12 +379,24 @@ const LIST_COLUMNS = {
   reviews: "hidden w-36 shrink-0 @[680px]:block @[960px]:w-40",
   reviewCount: "hidden w-24 shrink-0 text-right @[840px]:block @[960px]:w-32",
   hltb: "hidden w-20 shrink-0 text-right @[520px]:block",
+  dateAdded: "hidden w-24 shrink-0 text-right @[760px]:block",
   playtime: "w-20 shrink-0 text-right",
   collections: "hidden w-1/5 min-w-0 shrink-0 items-center gap-1 overflow-hidden @[400px]:flex",
 } as const;
 
 function formatListHours(hours: number): string {
   return `${hours >= 100 ? Math.round(hours) : Math.round(hours * 10) / 10}h`;
+}
+
+const listDateFormatter = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
+function formatListDateAdded(unixSeconds: number | undefined): string {
+  if (!unixSeconds || unixSeconds <= 0) return "—";
+  return listDateFormatter.format(new Date(unixSeconds * 1000));
 }
 
 function GameListHeader() {
@@ -381,6 +427,7 @@ function GameListHeader() {
       {column("steamReviews", t("sort.steamReviews"), `${LIST_COLUMNS.reviews} text-left`)}
       {column("reviewCount", t("sort.reviewCount"), LIST_COLUMNS.reviewCount)}
       {column("hltb", t("sort.hltb"), LIST_COLUMNS.hltb)}
+      {column("dateAdded", t("sort.dateAdded"), LIST_COLUMNS.dateAdded)}
       {column("playtime", t("sort.playtime"), LIST_COLUMNS.playtime)}
       <span className={LIST_COLUMNS.collections} title={labelColumn}>
         <span className="truncate">{labelColumn}</span>
@@ -421,6 +468,7 @@ const GameListRow = memo(function GameListRow({
   const hasReviews = !!rating && rating.total_reviews > 0;
   const reviewTone = rating ? steamReviewTone(rating) : null;
   const labels = useGameLabels(game);
+  const dateAdded = useGameStore((s) => s.dateAddedMap[game.appid]);
   const tags = useTagsStore((s) => s.tags[game.appid]) ?? [];
   const visibleCategories = categories.slice(0, tags.length ? 1 : 3);
   const visibleTags = tags.slice(0, categories.length ? 1 : 2);
@@ -515,6 +563,9 @@ const GameListRow = memo(function GameListRow({
       </span>
       <span className={`${LIST_COLUMNS.hltb} font-mono text-xs tabular-nums text-repressurizer-text-faint`}>
         {hltbHours != null ? formatListHours(hltbHours) : "—"}
+      </span>
+      <span className={`${LIST_COLUMNS.dateAdded} truncate font-mono text-xs tabular-nums text-repressurizer-text-faint`}>
+        {formatListDateAdded(dateAdded)}
       </span>
       <span className={`${LIST_COLUMNS.playtime} inline-flex items-center justify-end gap-1 font-mono text-xs text-repressurizer-text-faint tabular-nums`}>
         <Clock size={11} />

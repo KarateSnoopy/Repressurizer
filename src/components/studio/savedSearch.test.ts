@@ -205,6 +205,36 @@ describe("saved library search", () => {
     expect(results(snapshot({}, { category: "hidden" }), ["diary:backlog"])).toEqual([]);
     expect(results(snapshot(), ["diary:backlog"], {}, { ...data, removedFromDiary: [3] })).toEqual([]);
   });
+  it("filters by additional user categories alongside the active left-panel category", () => {
+    const search = snapshot({ categoryFilter: ["b"] }, { category: "a" });
+    expect(hasConditions(search)).toBe(true);
+    expect(results(search)).toEqual([2]);
+    const conditions = searchConditions(search, false);
+    expect(conditions.map((c) => c.label)).toEqual(["Category · Group a", "Category · Group b"]);
+    expect(results(conditions[1].remove())).toEqual([1, 2, 5]);
+  });
+  it("filters to games that also belong to any other user category", () => {
+    const search = snapshot({ onlyInOtherCategory: true }, { category: "a" });
+    expect(hasConditions(search)).toBe(true);
+    expect(results(search)).toEqual([2]);
+    const conditions = searchConditions(search, false);
+    expect(conditions.map((c) => c.label)).toEqual(["Category · Group a", "In another category"]);
+    expect(results(conditions[1].remove())).toEqual([1, 2, 5]);
+  });
+  it("filters by date added range", () => {
+    const withDates: LibraryData = {
+      ...data,
+      dateAddedMap: {
+        1: Math.floor(new Date("2024-06-15T12:00:00").getTime() / 1000),
+        2: Math.floor(new Date("2025-02-01T12:00:00").getTime() / 1000),
+      },
+    };
+    const search = snapshot({ minDateAdded: "2024-01-01", maxDateAdded: "2024-12-31" });
+    expect(hasConditions(search)).toBe(true);
+    expect(results(search, [""], {}, withDates)).toEqual([1]);
+    const conditions = searchConditions(search, false);
+    expect(conditions[0].label).toBe("Date Added 2024-01-01–2024-12-31");
+  });
   it("keeps only games played within 30 days or still playing, excluding terminal states", () => {
     const cutoff = recentCutoff();
     const list = games.map((g, i) => ({
